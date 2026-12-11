@@ -1,0 +1,1881 @@
+diff --git a/tools/tests/test-loader-shell.py b/tools/tests/test-loader-shell.py
+index 42db695..cda286f 100644
+--- a/tools/tests/test-loader-shell.py
++++ b/tools/tests/test-loader-shell.py
+@@ -114,6 +114,10 @@ def main():
+               function(USB, 'oem_shell') + SCENARIOS.replace('static const struct kernel_live *running_live;\n', '', 1))
+     with tempfile.TemporaryDirectory() as tmp:
+         path = Path(tmp) / 'shell.c'
++        # The harness runs on x86 macOS as well as ARM; retain the ordering
++        # contract without assembling the target CPU's dmb instruction.
++        source = source.replace('__asm__ volatile ("dmb ish" ::: "memory");',
++                                '__atomic_thread_fence(__ATOMIC_SEQ_CST);')
+         path.write_text(source)
+         subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function', str(path),
+                         '-o', str(Path(tmp) / 'shell')], check=True)
+diff --git a/xnu/files/bsd/dev/annibale/annibale_audio.c b/xnu/files/bsd/dev/annibale/annibale_audio.c
+index 10c7fd7..6943414 100644
+--- a/xnu/files/bsd/dev/annibale/annibale_audio.c
++++ b/xnu/files/bsd/dev/annibale/annibale_audio.c
+@@ -381,6 +381,11 @@ audio_recording_init(void)
+ void
+ annibale_audio_init(void)
+ {
++#ifdef SONGYUAN_PORT
++    annibale_outbox_init();
++    printf("songyuan: K90 audio/PMIC/radio/GPU initializers excluded\n");
++    return;
++#endif
+ 	annibale_reboot_probe();
+ 	annibale_pon_log();
+ 	int major = cdevsw_add(-1, &audio_cdevsw);
+diff --git a/xnu/files/bsd/dev/annibale/annibale_input.c b/xnu/files/bsd/dev/annibale/annibale_input.c
+index 9ca0504..4f57d6e 100644
+--- a/xnu/files/bsd/dev/annibale/annibale_input.c
++++ b/xnu/files/bsd/dev/annibale/annibale_input.c
+@@ -421,6 +421,12 @@ annibale_input_init(void)
+ 	if (major < 0 || devfs_make_node(makedev(major, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "annibale-touch") == NULL) {
+ 		printf("annibale-touch: cannot create the device\n");
+ 	}
++#ifdef SONGYUAN_PORT
++    annibale_ufs_init();
++    extern void songyuan_touch_init(void);songyuan_touch_init();
++    printf("songyuan: storage mailbox enabled; board input pending FocalTech transport\n");
++    return;
++#endif
+ 	exit_call = thread_call_allocate(exit_hold_elapsed, NULL);
+ 	if (annibale_platform_is_annibale()) {
+ 		annibale_cpufreq_init();
+diff --git a/xnu/files/bsd/dev/annibale/annibale_nvram.inc b/xnu/files/bsd/dev/annibale/annibale_nvram.inc
+index e8da5f4..7a9b5f7 100644
+--- a/xnu/files/bsd/dev/annibale/annibale_nvram.inc
++++ b/xnu/files/bsd/dev/annibale/annibale_nvram.inc
+@@ -74,6 +74,9 @@ int annibale_klog_write(const void *buf, uint64_t len);
+ int
+ annibale_klog_write(const void *buf, uint64_t len)
+ {
++#ifdef SONGYUAN_PORT
++    return EROFS;
++#endif
+ 	uint32_t part;
+ 	uint64_t at;
+ 
+diff --git a/xnu/files/bsd/dev/annibale/annibale_ufs.c b/xnu/files/bsd/dev/annibale/annibale_ufs.c
+index a90c8ed..6151d93 100644
+--- a/xnu/files/bsd/dev/annibale/annibale_ufs.c
++++ b/xnu/files/bsd/dev/annibale/annibale_ufs.c
+@@ -188,6 +188,9 @@ ufs_request(uint32_t op, uint32_t part, uint64_t lba, uint64_t count, uint8_t *d
+ 	uint32_t seq = ++ufs_seq;
+ 	int64_t status;
+ 
++#ifdef SONGYUAN_PORT
++    if (op != BLOCK_OP_READ) return EROFS;
++#endif
+ 	if (ufs_dead) {
+ 		return EIO;
+ 	}
+@@ -961,7 +964,7 @@ annibale_ufs_init(void)
+ 	 */
+ 	check = 0;
+ 	memset(ufs_lun, 0xff, sizeof(ufs_lun));
+-	if (PE_parse_boot_argn("ufs_native", &check, sizeof(check)) && check != 0) {
++	if (annibale_platform_is_annibale() && PE_parse_boot_argn("ufs_native", &check, sizeof(check)) && check != 0) {
+ 		struct ufshc_loader offer = {
+ 			.hc_pa = ufs_page->native.hc_pa, .area_pa = ufs_page->native.area_pa,
+ 			.area_size = ufs_page->native.area_size, .ucd_offset = ufs_page->native.ucd_offset,
+@@ -1014,6 +1017,9 @@ annibale_ufs_init(void)
+ 		}
+ 	}
+ 	annibale_ufs_sync_rtc();
++#ifdef SONGYUAN_PORT
++    return; /* no persistent Data/NVRAM provisioning in this port */
++#endif
+ 	var_probe();
+ 	AnnibaleNVRAMStart();
+ 
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_touch.c b/xnu/files/bsd/dev/songyuan/songyuan_touch.c
+new file mode 100644
+index 0000000..9fc0688
+--- /dev/null
++++ b/xnu/files/bsd/dev/songyuan/songyuan_touch.c
+@@ -0,0 +1,864 @@
++/* songyuan SM8850 FocalTech SPI/GPI port, extracted from the restored pre-UniXNU HakiOS work.
++ * Candidate only: DT parameters must be rechecked and DMA quiescence validated before hardware enable. */
++#include <kern/clock.h>
++#include <kern/thread.h>
++#include <libkern/libkern.h>
++#include <mach/mach_types.h>
++#include <pexpert/pexpert.h>
++#include <sys/annibale_input.h>
++#include <sys/systm.h>
++#include <vm/vm_kern.h>
++#include <vm/vm_kern_xnu.h>
++
++extern void annibale_tl(const char *format, ...) __printflike(1, 2);
++
++extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
++extern vm_offset_t ml_io_map_wcomb(vm_offset_t phys_addr, vm_size_t size);
++extern uint64_t kvtophys(vm_offset_t va);
++extern void FlushPoC_DcacheRegion(vm_offset_t va, size_t length);
++extern const uint8_t *annibale_image_file(const char *dir, const char *name, uint64_t *size, int *disk_out);
++extern kern_return_t thread_terminate(thread_t thread);
++
++#define say(...) annibale_tl("dtouch: " __VA_ARGS__)
++
++static vm_offset_t tlmm, gcc, se, rsc, cmd_db;
++
++static inline uint32_t
++rd(vm_offset_t address)
++{
++	return *(volatile uint32_t *)address;
++}
++
++static inline void
++wr(vm_offset_t address, uint32_t value)
++{
++	*(volatile uint32_t *)address = value;
++}
++
++static void
++sleep_us(uint32_t us)
++{
++	delay_for_interval(us, NSEC_PER_USEC);
++}
++
++static void
++sleep_ms(uint32_t ms)
++{
++	delay_for_interval(ms, NSEC_PER_MSEC);
++}
++
++#define TLMM_PHYS               0x0f100000UL    /* GPIO 0 (Android's "sun-tlmm" node starts 1 MB lower) */
++#define TLMM_SIZE               0x102000UL
++#define GPIO_CFG(n)             (tlmm + 0x1000UL * (n))         /* [1:0] pull, [5:2] function, [8:6] drive, [9] output */
++#define GPIO_IO(n)              (tlmm + 0x1000UL * (n) + 4)     /* bit 0 in, bit 1 out */
++#define PULL_NONE               0
++#define PULL_DOWN               1
++#define PULL_UP                 3
++
++static void
++gpio_set(unsigned pin, bool high)
++{
++	wr(GPIO_IO(pin), high ? 2 : 0);
++}
++
++static bool
++gpio_get(unsigned pin)
++{
++	return rd(GPIO_IO(pin)) & 1;
++}
++
++#define CMD_DB_PHYS             0x81c60000UL
++#define CMD_DB_SIZE             0x20000UL
++#define RSC_SIZE                0x10000UL
++#define TCS_BASE                0xd00           /* command slot set 0: the first "active" one (tcs-config) */
++#define MSGID_WRITE_4_BYTES     0x10008
++#define MSGID_RESPONSE          0x100
++#define VRM_VOLTAGE             0
++#define VRM_ENABLE              4
++#define VRM_MODE                8
++#define VRM_MODE_LDO_HPM        7
++
++/* register offsets inside a slot set: RSC version 2 and version 3 (SM8550 on) differ */
++static struct {
++	uint32_t wait, control, status, cmd_enable, msgid, addr, data, cmd_size;
++} tcs_reg = { 0x10, 0x14, 0x18, 0x1c, 0x30, 0x34, 0x38, 20 };
++#define TCS_IRQ_ENABLE          0x00
++#define TCS_IRQ_STATUS          0x04
++#define TCS_IRQ_CLEAR           0x08
++#define TCS_CONTROL_ENABLE      (1u << 16)
++#define TCS_CONTROL_TRIGGER     (1u << 24)
++#define TCS(reg)                (rsc + TCS_BASE + (reg))
++
++struct cmd_db_slave {
++	uint16_t id, header_offset, data_offset, count, version, reserved[3];
++};
++struct cmd_db_header {
++	uint32_t version;
++	uint8_t magic[4];
++	struct cmd_db_slave slave[8];
++	uint32_t checksum, reserved;
++	uint8_t data[];
++};
++struct cmd_db_entry {
++	char id[8];
++	uint32_t priority[2];
++	uint32_t address;
++	uint16_t length, offset;
++};
++
++static uint32_t
++rpmh_address(const char *name)
++{
++	const struct cmd_db_header *db = (const struct cmd_db_header *)cmd_db;
++	char id[8] = { 0 };
++
++	if (db->magic[0] != 0xdb || db->magic[1] != 0x30 || db->magic[2] != 0x03 || db->magic[3] != 0x0c) {
++		say("no command database (magic %02x %02x %02x %02x)\n", db->magic[0], db->magic[1], db->magic[2],
++		    db->magic[3]);
++		return 0;
++	}
++	strlcpy(id, name, sizeof(id));
++	for (unsigned s = 0; s < 8; s++) {
++		const struct cmd_db_slave *slave = &db->slave[s];
++		const struct cmd_db_entry *entry = (const struct cmd_db_entry *)(db->data + slave->header_offset);
++
++		if (slave->id == 0 || slave->header_offset >= CMD_DB_SIZE - 0x1000 || slave->count > 512) {
++			continue;
++		}
++		for (unsigned i = 0; i < slave->count; i++) {
++			if (memcmp(entry[i].id, id, sizeof(id)) == 0) {
++				return entry[i].address;
++			}
++		}
++	}
++	return 0;
++}
++
++static bool
++rpmh_wait(uint32_t reg, uint32_t mask, uint32_t value, const char *what)
++{
++	for (int i = 0; i < 2000; i++) {
++		if ((rd(TCS(reg)) & mask) == value) {
++			return true;
++		}
++		sleep_us(100);
++	}
++	say("RPMh: timeout waiting for %s (register %#x = %#x)\n", what, reg, rd(TCS(reg)));
++	return false;
++}
++
++static bool
++rpmh_write(const uint32_t *address, const uint32_t *data, unsigned count)
++{
++	uint32_t irq_enable = rd(TCS(TCS_IRQ_ENABLE));
++	bool done;
++
++	for (int i = 0; rd(TCS(tcs_reg.status)) == 0; i++) {
++		if (i > 2000) {
++			say("RPMh: the command slots stay busy\n");
++			return false;
++		}
++		sleep_us(100);
++	}
++	wr(TCS(tcs_reg.control), rd(TCS(tcs_reg.control)) & ~TCS_CONTROL_TRIGGER);
++	wr(TCS(tcs_reg.control), rd(TCS(tcs_reg.control)) & ~TCS_CONTROL_ENABLE);
++	wr(TCS(TCS_IRQ_CLEAR), 1);
++	for (unsigned i = 0; i < count; i++) {
++		wr(TCS(tcs_reg.msgid + tcs_reg.cmd_size * i), MSGID_WRITE_4_BYTES | MSGID_RESPONSE);
++		wr(TCS(tcs_reg.addr + tcs_reg.cmd_size * i), address[i]);
++		wr(TCS(tcs_reg.data + tcs_reg.cmd_size * i), data[i]);
++	}
++	wr(TCS(tcs_reg.wait), (1u << count) - 1);
++	wr(TCS(tcs_reg.cmd_enable), (1u << count) - 1);
++	wr(TCS(TCS_IRQ_ENABLE), irq_enable | 1);
++	wr(TCS(tcs_reg.control), TCS_CONTROL_ENABLE);
++	wr(TCS(tcs_reg.control), TCS_CONTROL_ENABLE | TCS_CONTROL_TRIGGER);
++
++	done = rpmh_wait(TCS_IRQ_STATUS, 1, 1, "the request");
++	wr(TCS(tcs_reg.control), rd(TCS(tcs_reg.control)) & ~TCS_CONTROL_TRIGGER);
++	wr(TCS(tcs_reg.control), rd(TCS(tcs_reg.control)) & ~TCS_CONTROL_ENABLE);
++	wr(TCS(tcs_reg.cmd_enable), 0);
++	wr(TCS(tcs_reg.wait), 0);
++	wr(TCS(TCS_IRQ_CLEAR), 1);
++	wr(TCS(TCS_IRQ_ENABLE), irq_enable);
++	return done;
++}
++
++static bool
++ldo_on(const char *name, uint32_t millivolts)
++{
++	uint32_t base = rpmh_address(name);
++	uint32_t address[3] = { base + VRM_VOLTAGE, base + VRM_ENABLE, base + VRM_MODE };
++	uint32_t data[3] = { millivolts, 1, VRM_MODE_LDO_HPM };
++
++	if (base == 0 || (base >> 16 & 0xf) != 4) {
++		say("RPMh: no regulator \"%s\" (address %#x)\n", name, base);
++		return false;
++	}
++	if (!rpmh_write(address, data, 3)) {
++		return false;
++	}
++	say("%s on at %u mV (RPMh address %#x)\n", name, millivolts, base);
++	return true;
++}
++
++#define SE_SIZE                 0x4000UL
++#define GENI_FORCE_DEFAULT      (se + 0x020)
++#define GENI_OUTPUT_CTRL        (se + 0x024)
++#define GENI_CGC_CTRL           (se + 0x028)
++#define GENI_STATUS             (se + 0x040)
++#define GENI_SER_M_CLK_CFG      (se + 0x048)
++#define GENI_IF_DISABLE_RO      (se + 0x064)
++#define GENI_FW_REVISION_RO     (se + 0x068)
++#define GENI_CLK_SEL            (se + 0x07c)
++#define SPI_CPHA                (se + 0x224)
++#define SPI_LOOPBACK            (se + 0x22c)
++#define SPI_CPOL                (se + 0x230)
++#define SPI_DEMUX_OUTPUT_INV    (se + 0x24c)
++#define SPI_DEMUX_SEL           (se + 0x250)
++#define GENI_BYTE_GRAN          (se + 0x254)
++#define GENI_DMA_MODE_EN        (se + 0x258)
++#define SPI_TRANS_CFG           (se + 0x25c)
++#define GENI_TX_PACKING_CFG0    (se + 0x260)
++#define GENI_TX_PACKING_CFG1    (se + 0x264)
++#define SPI_WORD_LEN            (se + 0x268)
++#define SPI_TX_TRANS_LEN        (se + 0x26c)
++#define SPI_RX_TRANS_LEN        (se + 0x270)
++#define SPI_DELAY_COUNTERS      (se + 0x278)
++#define GENI_RX_PACKING_CFG0    (se + 0x284)
++#define GENI_RX_PACKING_CFG1    (se + 0x288)
++#define GENI_M_CMD0             (se + 0x600)
++#define GENI_M_CMD_CTRL         (se + 0x604)
++#define GENI_M_IRQ_STATUS       (se + 0x610)
++#define GENI_M_IRQ_EN           (se + 0x614)
++#define GENI_M_IRQ_CLEAR        (se + 0x618)
++#define GENI_S_IRQ_CLEAR        (se + 0x648)
++#define GENI_TX_FIFO            (se + 0x700)
++#define GENI_RX_FIFO            (se + 0x780)
++#define GENI_TX_FIFO_STATUS     (se + 0x800)
++#define GENI_RX_FIFO_STATUS     (se + 0x804)
++#define GENI_TX_WATERMARK       (se + 0x80c)
++#define GENI_RX_WATERMARK       (se + 0x810)
++#define GENI_RX_RFR_WATERMARK   (se + 0x814)
++#define SE_DMA_TX_IRQ_CLR       (se + 0xc44)
++#define SE_DMA_RX_IRQ_CLR       (se + 0xd44)
++#define SE_GSI_EVENT_EN         (se + 0xe18)
++#define SE_IRQ_EN               (se + 0xe1c)
++#define SE_HW_PARAM_0           (se + 0xe24)
++#define SE_DMA_GENERAL_CFG      (se + 0xe30)
++
++#define M_CMD_DONE              (1u << 0)
++#define M_CMD_CANCEL            (1u << 4)
++#define M_CMD_ABORT             (1u << 5)
++#define M_ERRORS                ((1u << 1) | (1u << 2) | (1u << 3) | (1u << 24) | (1u << 25) | (1u << 28) | (1u << 29))
++#define SPI_FULL_DUPLEX         (3u << 27)
++
++#define GCC_PHYS 0x00100000UL
++#define XO_HZ 19200000u
++#define CLOCK_OFF (1u<<31)
++static uint32_t se_source_hz,se_clock_select;
++static uint32_t
++rcg_rate(uint32_t cfg, uint32_t m, uint32_t not_n_minus_m)
++{
++	/* parent map 5: 0 crystal, 1 GPLL0 (600 MHz), 2 GPLL7 (not known here), 6 GPLL0 even (300 MHz) */
++	static const uint32_t parent[8] = { XO_HZ, 600000000, 0, 0, 0, 0, 300000000, 0 };
++	uint64_t hz = parent[cfg >> 8 & 7];
++	uint32_t divider = cfg & 0x1f, mode = cfg >> 12 & 3;
++
++	if (divider) {
++		hz = hz * 2 / (divider + 1);
++	}
++	if (mode) {
++		uint32_t n = (~not_n_minus_m & 0xffff) + (m & 0xffff);
++
++		if (n) {
++			hz = hz * (m & 0xffff) / n;
++		}
++	}
++	return (uint32_t)hz;
++}
++
++
++#define SY_APPS_SMMU_PHYS       0x15000000UL
++#define SY_GPI_PA               0x01a14000UL    /* 0x01a00000 - 0x10000 + 0x20000 + 0x4000 * 1 (GPII 1) */
++#define SY_GPI_CH(k)            (0x0000u + 0x80u * (k))
++#define SY_GPI_EV               0x1000u
++#define SY_GPI_CHDB(k)          (0x2000u + 8u * (k))
++#define SY_GPI_EVDB             0x2100u
++#define SY_GPI_GPII             0x3000u
++#define SY_DMA_SIZE             0x4000u
++#define SY_EV_OFF               0x0000u
++#define SY_RING_OFF(k)          (0x1000u + 0x400u * (k))
++#define SY_TXB_OFF              0x2000u
++#define SY_RXB_OFF              0x3000u
++#define SY_RING_LEN             64u
++#define SY_EVRING_LEN           256u
++#define SY_SPI_DIV              4u              /* 19.2 MHz / 4 = 4.8 MHz */
++
++static vm_offset_t sy_gpi, sy_smmu, sy_dma;
++static uint64_t sy_dma_pa;
++static uint32_t sy_wp[2], sy_evrp;
++static bool sy_gpi_dead;
++
++static void
++sy_gpio_cfg(unsigned pin, unsigned func, unsigned pull, unsigned ma, bool output)
++{
++	uint32_t cur = rd(GPIO_CFG(pin));
++	uint32_t ctl = (cur & (1u << 11)) | (pull & 3u) | ((func & 0xfu) << 2) |
++	    (((ma / 2 - 1) & 7u) << 6) | (output ? (1u << 9) : 0u);
++	if (cur & (1u << 11)) {
++		ctl |= (1u << 12);
++	}
++	wr(GPIO_CFG(pin), ctl);
++}
++
++static void
++sy_dma_sync(uint32_t off, uint32_t len)
++{
++	vm_offset_t from = (sy_dma + off) & ~(vm_offset_t)63u;
++	vm_offset_t end = (sy_dma + off + len + 63u) & ~(vm_offset_t)63u;
++	FlushPoC_DcacheRegion(from, (size_t)(end - from));
++	__asm__ volatile("dsb sy" ::: "memory");
++}
++
++static uint32_t
++sy_gstate(uint32_t ctx)
++{
++	return (rd(sy_gpi + ctx) >> 20) & 0xfu;
++}
++
++static bool
++sy_gpi_cmd(uint32_t reg, uint32_t v, uint32_t ctx, uint32_t want)
++{
++	wr(sy_gpi + SY_GPI_GPII + reg, v);
++	for (unsigned i = 0; i < 50000; i++) {
++		uint32_t st = sy_gstate(ctx);
++		if (st == want) {
++			wr(sy_gpi + SY_GPI_GPII + 0xa0, rd(sy_gpi + SY_GPI_GPII + 0x90));
++			wr(sy_gpi + SY_GPI_GPII + 0xa4, rd(sy_gpi + SY_GPI_GPII + 0x94));
++			return true;
++		}
++		if (st == 0xfu) break;
++		sleep_us(1);
++	}
++	say("songyuan: GPI cmd %#x -> state %#x (want %u) errlog %#x\n",
++	    v, sy_gstate(ctx), want, rd(sy_gpi + SY_GPI_GPII + 0x200));
++	return false;
++}
++
++static bool
++sy_smmu_setup(void)
++{
++	const uint16_t sids[2] = { 0x536, 0x523 };
++	const uint16_t ufs_sid = 0x60;
++	uint32_t scr0 = rd(sy_smmu + 0x000);
++	uint32_t nsmr = rd(sy_smmu + 0x020) & 0xffu;
++	bool wide = (scr0 & (1u << 3)) != 0;
++	if ((scr0 & 1u) != 0 || (scr0 & (1u << 10)) == 0) {
++		return true;
++	}
++	uint32_t s2cr = 0;
++	bool found_ufs = false, found_any = false;
++	uint32_t mask = wide ? 0xffffu : 0x7fffu;
++	for (unsigned i = 0; i < nsmr && (0x800 + 4 * i) < 0xc00; i++) {
++		uint32_t smr = rd(sy_smmu + 0x800 + 4 * i);
++		uint32_t cur = rd(sy_smmu + 0xc00 + 4 * i);
++		bool valid = wide ? ((cur & (1u << 10)) != 0) : ((smr & 0x80000000u) != 0);
++		if (!valid) continue;
++		uint32_t type = (cur >> 16) & 3u;
++		if ((((uint32_t)ufs_sid ^ smr) & ~(smr >> 16) & mask) == 0 && type <= 1u) {
++			s2cr = cur; found_ufs = true;
++		} else if (!found_ufs && !found_any && type <= 1u) {
++			s2cr = cur; found_any = true;
++		}
++	}
++	if (!found_ufs && !found_any) {
++		s2cr = (1u << 16) | (wide ? (1u << 10) : 0u);
++	}
++	for (unsigned j = 0; j < 2; j++) {
++		unsigned i, freei = ~0u;
++		for (i = 0; i < nsmr && (0x800 + 4 * i) < 0xc00; i++) {
++			uint32_t smr = rd(sy_smmu + 0x800 + 4 * i);
++			uint32_t cur = rd(sy_smmu + 0xc00 + 4 * i);
++			bool valid = wide ? ((cur & (1u << 10)) != 0) : ((smr & 0x80000000u) != 0);
++			if (!valid) { if (freei == ~0u) freei = i; continue; }
++			if ((((uint32_t)sids[j] ^ smr) & ~(smr >> 16) & mask) == 0) break;
++		}
++		if (i < nsmr && (0x800 + 4 * i) < 0xc00) continue;
++		if (freei == ~0u) return false;
++		wr(sy_smmu + 0xc00 + 4 * freei, s2cr | (wide ? (1u << 10) : 0u));
++		wr(sy_smmu + 0x800 + 4 * freei, (wide ? 0u : 0x80000000u) | sids[j]);
++	}
++	return true;
++}
++
++static bool
++sy_gpi_init(void)
++{
++	uint32_t lo = (uint32_t)sy_dma_pa, hi = (uint32_t)(sy_dma_pa >> 32);
++	for (unsigned k = 0; k < 2; k++) {
++		if (sy_gstate(SY_GPI_CH(k)) == 2) (void)sy_gpi_cmd(0x08, (2u << 24) | k, SY_GPI_CH(k), 3);
++		if (sy_gstate(SY_GPI_CH(k))) {
++			(void)sy_gpi_cmd(0x08, (9u << 24) | k, SY_GPI_CH(k), 1);
++			wr(sy_gpi + SY_GPI_GPII + 0x08, (10u << 24) | k);
++			sleep_us(1000);
++		}
++	}
++	if (sy_gstate(SY_GPI_EV)) {
++		(void)sy_gpi_cmd(0x10, 9u << 24, SY_GPI_EV, 1);
++		wr(sy_gpi + SY_GPI_GPII + 0x10, 10u << 24);
++		sleep_us(1000);
++	}
++	bzero((void *)sy_dma, SY_DMA_SIZE);
++	sy_dma_sync(0, SY_DMA_SIZE);
++	wr(sy_gpi + SY_GPI_GPII + 0x88, 0x4f);
++	wr(sy_gpi + SY_GPI_GPII + 0xb8, 1);
++	wr(sy_gpi + SY_GPI_GPII + 0x98, 3);
++	wr(sy_gpi + SY_GPI_GPII + 0x9c, 1);
++	wr(sy_gpi + SY_GPI_GPII + 0x108, 1);
++	wr(sy_gpi + SY_GPI_GPII + 0x120, 0xf);
++	wr(sy_gpi + SY_GPI_GPII + 0x188, 0);
++	wr(sy_gpi + SY_GPI_GPII + 0x18c, 0);
++	wr(sy_gpi + SY_GPI_GPII + 0x400, 0);
++	wr(sy_gpi + SY_GPI_GPII + 0x404, 0);
++	wr(sy_gpi + SY_GPI_GPII + 0x180, 1);
++	wr(sy_gpi + SY_GPI_GPII + 0x200, 0);
++	if (!sy_gpi_cmd(0x10, 0, SY_GPI_EV, 1)) return false;
++	wr(sy_gpi + SY_GPI_EV + 0x00, 0x10010002u);
++	wr(sy_gpi + SY_GPI_EV + 0x04, SY_EVRING_LEN * 16);
++	wr(sy_gpi + SY_GPI_EV + 0x08, lo + SY_EV_OFF);
++	wr(sy_gpi + SY_GPI_EV + 0x0c, hi);
++	wr(sy_gpi + SY_GPI_EVDB + 4, hi);
++	for (uint32_t o = 0x20; o <= 0x34; o += 4) wr(sy_gpi + SY_GPI_EV + o, 0);
++	sy_evrp = 0;
++	wr(sy_gpi + SY_GPI_EVDB, lo + SY_EV_OFF + SY_EVRING_LEN * 16 - 16);
++	for (unsigned k = 0; k < 2; k++) {
++		if (!sy_gpi_cmd(0x08, k, SY_GPI_CH(k), 1)) return false;
++		wr(sy_gpi + SY_GPI_CH(k) + 0x00, k ? 0x10000002u : 0x1000000au);
++		wr(sy_gpi + SY_GPI_CH(k) + 0x04, SY_RING_LEN * 16);
++		wr(sy_gpi + SY_GPI_CH(k) + 0x08, lo + SY_RING_OFF(k));
++		wr(sy_gpi + SY_GPI_CH(k) + 0x0c, hi);
++		wr(sy_gpi + SY_GPI_CHDB(k) + 4, hi);
++		wr(sy_gpi + SY_GPI_CH(k) + 0x60, k ? 0x00000010u : 0x00010010u);
++		wr(sy_gpi + SY_GPI_CH(k) + 0x64, 0);
++		wr(sy_gpi + SY_GPI_CH(k) + 0x68, 0);
++		wr(sy_gpi + SY_GPI_CH(k) + 0x6c, 0);
++		wr(sy_gpi + SY_GPI_CH(k) + 0x5c, 1);
++		sy_wp[k] = 0;
++	}
++	for (unsigned k = 0; k < 2; k++) {
++		if (!sy_gpi_cmd(0x08, (1u << 24) | k, SY_GPI_CH(k), 2)) return false;
++	}
++	return true;
++}
++
++static void
++sy_tre(unsigned k, uint32_t d0, uint32_t d1, uint32_t d2, uint32_t d3)
++{
++	uint32_t off = SY_RING_OFF(k) + 16 * sy_wp[k];
++	volatile uint32_t *t = (volatile uint32_t *)(sy_dma + off);
++	t[0] = d0; t[1] = d1; t[2] = d2; t[3] = d3;
++	sy_dma_sync(off, 16);
++	sy_wp[k] = (sy_wp[k] + 1) % SY_RING_LEN;
++}
++
++static bool
++sy_gpi_spi(const uint8_t *tx, uint8_t *rx, uint32_t n)
++{
++	if (sy_gpi_dead || n == 0 || n > 4096) return false;
++	uint8_t *txb = (uint8_t *)(sy_dma + SY_TXB_OFF);
++	uint8_t *rxb = (uint8_t *)(sy_dma + SY_RXB_OFF);
++	if (tx) memcpy(txb, tx, n); else memset(txb, 0xff, n);
++	sy_dma_sync(SY_TXB_OFF, n);
++	sy_dma_sync(SY_RXB_OFF, n);
++	uint32_t hi = (uint32_t)(sy_dma_pa >> 32);
++	sy_tre(1, (uint32_t)sy_dma_pa + SY_RXB_OFF, hi, n, 0x00100200u);
++	sy_tre(0, 0x03000004u, 0, (se_clock_select << 16) | SY_SPI_DIV, 0x00220001u);
++	sy_tre(0, 3u, 0, n, 0x00200801u);
++	sy_tre(0, (uint32_t)sy_dma_pa + SY_TXB_OFF, hi, n, 0x00100200u);
++	__asm__ volatile("dsb sy" ::: "memory");
++	wr(sy_gpi + SY_GPI_CHDB(1), (uint32_t)sy_dma_pa + SY_RING_OFF(1) + 16 * sy_wp[1]);
++	wr(sy_gpi + SY_GPI_CHDB(0), (uint32_t)sy_dma_pa + SY_RING_OFF(0) + 16 * sy_wp[0]);
++
++	unsigned seen = 0;
++	for (unsigned us = 0; us < 50000; us++) {
++		uint32_t hw = rd(sy_gpi + SY_GPI_EV + 0x10);
++		bool bad = false;
++		while (hw != (uint32_t)sy_dma_pa + SY_EV_OFF + 16 * sy_evrp) {
++			uint32_t off = SY_EV_OFF + 16 * sy_evrp;
++			sy_dma_sync(off, 16);
++			volatile uint32_t *e = (volatile uint32_t *)(sy_dma + off);
++			uint32_t d2 = e[2], d3 = e[3];
++			sy_evrp = (sy_evrp + 1) % SY_EVRING_LEN;
++			unsigned code = d2 >> 24, type = (d3 >> 16) & 0xffu, ch = d3 >> 24;
++			if (code == 16 || type == 0xffu || ch >= 2) bad = true;
++			else if (type == 0x22u && code == 2u) seen |= 1u << ch;
++		}
++		wr(sy_gpi + SY_GPI_EVDB, (uint32_t)sy_dma_pa + SY_EV_OFF +
++		    16 * ((sy_evrp + SY_EVRING_LEN - 1) % SY_EVRING_LEN));
++		wr(sy_gpi + SY_GPI_GPII + 0xc0, 1);
++		if (bad) break;
++		if ((seen & 3u) == 3u) {
++			sy_dma_sync(SY_RXB_OFF, n);
++			if (rx) memcpy(rx, rxb, n);
++			return true;
++		}
++		sleep_us(1);
++	}
++	if (!sy_gpi_init()) sy_gpi_dead = true;
++	return false;
++}
++
++/* ---- Redmi K100 Pro Max (songyuan, SM8850): FocalTech 0x5883 on QUP4 SE0 SPI ----------------------- */
++
++#define SY_RSC_PHYS             0x18920000UL    /* rsc@18900000 drv-2 */
++#define SY_GCC_SIZE             0x000c0000UL    /* covers QUP4 S0 at 0xa9004 */
++#define SY_SE_PHYS              0x01a80000UL    /* qupv3_4_geni_se spi@1a80000 */
++#define SY_GCC_VOTE4            (gcc + 0x52018)
++#define SY_VOTE_QUP4_ALL        (0x1fu << 22)   /* m_ahb(22) s_ahb(23) core(24) core_2x(25) s0(26) */
++#define SY_QUP4_M_AHB_CBCR      (gcc + 0x23548)
++#define SY_QUP4_S_AHB_CBCR      (gcc + 0x2354c)
++#define SY_QUP4_S0_CBCR         (gcc + 0xa9004)
++#define SY_QUP4_S0_CMD          (gcc + 0xa9014)
++#define SY_QUP4_S0_CFG          (gcc + 0xa9018)
++#define SY_QUP4_S0_DFSR         (gcc + 0xa9028)
++#define SY_QUP4_S0_PERF_CFG(l)  (gcc + 0xa9030 + 4 * (l))
++#define SY_QUP4_S0_PERF_M(l)    (gcc + 0xa9070 + 4 * (l))
++#define SY_QUP4_S0_PERF_N(l)    (gcc + 0xa90b0 + 4 * (l))
++
++#define SY_PIN_MISO             48
++#define SY_PIN_MOSI             49
++#define SY_PIN_CLK              50
++#define SY_PIN_CS               51
++#define SY_PIN_RESET            66
++#define SY_PIN_AVDD             117
++#define SY_PIN_INT              158
++#define SY_MAX_X                1200u
++#define SY_MAX_Y                2608u
++
++#define SY_FTS_READ_CTRL        0xa0
++#define SY_FTS_MAX_TOUCHES      10
++#define SY_FTS_REPORT_LEN       (4 + 8 * SY_FTS_MAX_TOUCHES)
++
++static uint16_t
++sy_fts_crc(const uint8_t *data, uint32_t len)
++{
++	uint16_t crc = 0xffff;
++	for (uint32_t i = 0; i < len; i++) {
++		crc ^= data[i];
++		for (int b = 0; b < 8; b++) {
++			crc = (crc & 1) ? ((crc >> 1) ^ 0x8408) : (crc >> 1);
++		}
++	}
++	return crc;
++}
++
++static bool
++sy_fts_write(uint8_t cmd, const uint8_t *data, uint32_t len)
++{
++	static uint8_t wtx[10 + 2048];
++	static uint8_t wrx[10 + 2048];
++	uint32_t total = (len == 0) ? 4 : (10 + len);
++
++	if (len > 2048) {
++		return false;
++	}
++	for (int attempt = 0; attempt < 3; attempt++) {
++		memset(wtx, 0, total);
++		memset(wrx, 0, total);
++		wtx[0] = 0x00;
++		wtx[1] = cmd;
++		wtx[2] = (uint8_t)(len >> 8);
++		wtx[3] = (uint8_t)len;
++		if (len > 0 && data != NULL) {
++			memcpy(wtx + 10, data, len);
++		}
++		if (!sy_gpi_spi(wtx, wrx, total)) {
++			continue;
++		}
++		if ((wrx[3] & 0xa0) == 0) {
++			return true;
++		}
++		sleep_us(200);
++	}
++	return false;
++}
++
++static bool
++sy_fts_read(uint8_t addr, uint8_t *out, uint32_t len)
++{
++	uint8_t tx[10 + SY_FTS_REPORT_LEN + 2];
++	uint8_t rx[10 + SY_FTS_REPORT_LEN + 2];
++	uint32_t total = 10 + len + 2;
++
++	if (len == 0 || total > sizeof(tx)) {
++		return false;
++	}
++	for (int attempt = 0; attempt < 3; attempt++) {
++		memset(tx, 0, total);
++		memset(rx, 0, total);
++		tx[0] = SY_FTS_READ_CTRL;
++		tx[1] = addr;
++		tx[2] = (uint8_t)(len >> 8);
++		tx[3] = (uint8_t)len;
++		bool xok = sy_gpi_spi(tx, rx, total);
++		static unsigned dbg_n;
++		if (dbg_n++ < 6) {
++			say("songyuan: fts_read(%#x,%u) xok=%d rx=%02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n",
++			    addr, len, xok, rx[0], rx[1], rx[2], rx[3], rx[4], rx[5], rx[6], rx[7], rx[8], rx[9], rx[10], rx[11], rx[12]);
++		}
++		if (!xok) {
++			continue;
++		}
++		uint16_t exp = sy_fts_crc(rx + 10, len);
++		uint16_t got = (uint16_t)(rx[10 + len] | (rx[10 + len + 1] << 8));
++		if (exp == got) {
++			memcpy(out, rx + 10, len);
++			return true;
++		}
++		sleep_us(200);
++	}
++	return false;
++}
++
++static bool
++sy_clocks_on(void)
++{
++	wr(SY_GCC_VOTE4, rd(SY_GCC_VOTE4) | SY_VOTE_QUP4_ALL);
++	if (rd(SY_QUP4_S0_DFSR) & 1) {
++		se_source_hz = 0;
++		for (uint32_t level = 0; level < 8; level++) {
++			uint32_t hz = rcg_rate(rd(SY_QUP4_S0_PERF_CFG(level)), rd(SY_QUP4_S0_PERF_M(level)),
++			    rd(SY_QUP4_S0_PERF_N(level)));
++			if (hz >= 4000000 && (se_source_hz == 0 || hz < se_source_hz)) {
++				se_source_hz = hz;
++				se_clock_select = level;
++			}
++		}
++		if (se_source_hz == 0) {
++			se_source_hz = XO_HZ;
++			se_clock_select = 0;
++		}
++	} else {
++		wr(SY_QUP4_S0_CFG, 0);
++		wr(SY_QUP4_S0_CMD, 1);
++		for (int i = 0; i < 1000 && (rd(SY_QUP4_S0_CMD) & 1); i++) {
++			sleep_us(1);
++		}
++		se_source_hz = XO_HZ;
++		se_clock_select = 0;
++	}
++	for (int i = 0; i < 1000; i++) {
++		if (!((rd(SY_QUP4_M_AHB_CBCR) | rd(SY_QUP4_S_AHB_CBCR) | rd(SY_QUP4_S0_CBCR)) & CLOCK_OFF)) {
++			return true;
++		}
++		sleep_us(10);
++	}
++	say("songyuan: clocks stay off: %#x %#x %#x\n", rd(SY_QUP4_M_AHB_CBCR), rd(SY_QUP4_S_AHB_CBCR), rd(SY_QUP4_S0_CBCR));
++	return false;
++}
++
++static void
++songyuan_touch_thread(__unused void *arg, __unused wait_result_t wres)
++{
++	uint32_t poll_us = 4000;
++	PE_parse_boot_argn("touch_poll_us", &poll_us, sizeof(poll_us));
++
++	tlmm = ml_io_map(TLMM_PHYS, TLMM_SIZE);
++	gcc = ml_io_map(GCC_PHYS, SY_GCC_SIZE);
++	se = ml_io_map(SY_SE_PHYS, SE_SIZE);
++	rsc = ml_io_map(SY_RSC_PHYS, RSC_SIZE);
++	cmd_db = ml_io_map_wcomb(CMD_DB_PHYS, CMD_DB_SIZE);
++	if (!tlmm || !gcc || !se || !rsc || !cmd_db) {
++		say("songyuan: could not map registers\n");
++		thread_terminate(current_thread());
++		return;
++	}
++	uint32_t id = rd(rsc);
++	if ((id >> 16 & 0xff) >= 3) {
++		tcs_reg.wait = 0x20; tcs_reg.control = 0x24; tcs_reg.status = 0x28;
++		tcs_reg.cmd_enable = 0x2c; tcs_reg.msgid = 0x34; tcs_reg.addr = 0x38;
++		tcs_reg.data = 0x3c; tcs_reg.cmd_size = 24;
++	}
++	if (rpmh_address("L4I_E0")) {
++		ldo_on("L4I_E0", 1800);
++	} else if (rpmh_address("ldoi4")) {
++		ldo_on("ldoi4", 1800);
++	}
++	gpio_set(SY_PIN_AVDD, true);
++	sy_gpio_cfg(SY_PIN_AVDD, 0, PULL_NONE, 2, true);
++	sleep_ms(10);
++
++	if (!sy_clocks_on()) {
++		thread_terminate(current_thread());
++		return;
++	}
++	sy_gpio_cfg(SY_PIN_MISO, 1, PULL_DOWN, 4, false);
++	sy_gpio_cfg(SY_PIN_MOSI, 1, PULL_NONE, 4, false);
++	sy_gpio_cfg(SY_PIN_CLK,  1, PULL_NONE, 4, false);
++	sy_gpio_cfg(SY_PIN_CS,   1, PULL_UP,   4, false);
++	sy_gpio_cfg(SY_PIN_INT,  0, PULL_UP,   2, false);
++	gpio_set(SY_PIN_RESET, true);
++	sy_gpio_cfg(SY_PIN_RESET, 0, PULL_NONE, 2, true);
++
++	if ((rd(GENI_FW_REVISION_RO) >> 8 & 0xff) != 1) {
++		say("songyuan: SE fw %#x is not SPI\n", rd(GENI_FW_REVISION_RO));
++		thread_terminate(current_thread());
++		return;
++	}
++	wr(SE_GSI_EVENT_EN, 0);
++	wr(GENI_M_IRQ_CLEAR, 0xffffffffu);
++	wr(GENI_S_IRQ_CLEAR, 0xffffffffu);
++	wr(SE_DMA_TX_IRQ_CLR, 0xffffffffu);
++	wr(SE_DMA_RX_IRQ_CLR, 0xffffffffu);
++	wr(GENI_CGC_CTRL, rd(GENI_CGC_CTRL) | 0x7fu);
++	wr(SE_DMA_GENERAL_CFG, rd(SE_DMA_GENERAL_CFG) | 0xfu);
++	wr(GENI_OUTPUT_CTRL, 0x7fu);
++	wr(GENI_FORCE_DEFAULT, 1);
++	wr(SE_IRQ_EN, 0);
++	wr(GENI_M_IRQ_EN, rd(GENI_M_IRQ_EN) & ~((1u << 0) | (1u << 26) | (1u << 27) | (1u << 30)));
++	wr(se + 0x644u, rd(se + 0x644u) & ~1u);
++	wr(GENI_DMA_MODE_EN, 1);
++	wr(SE_GSI_EVENT_EN, rd(SE_GSI_EVENT_EN) | 0xfu);
++
++	sy_smmu = ml_io_map(SY_APPS_SMMU_PHYS, 0x1000);
++	sy_gpi = ml_io_map(SY_GPI_PA, 0x4000);
++	if (!sy_smmu || !sy_gpi || !sy_smmu_setup()) {
++		say("songyuan: SMMU/GPI map failed\n");
++		thread_terminate(current_thread());
++		return;
++	}
++	if (kmem_alloc_contig(kernel_map, &sy_dma, SY_DMA_SIZE, PAGE_MASK, 0, 0,
++	    KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
++		say("songyuan: DMA alloc failed\n");
++		thread_terminate(current_thread());
++		return;
++	}
++	sy_dma_pa = kvtophys(sy_dma);
++	if (!sy_dma_pa || !sy_gpi_init()) {
++		say("songyuan: GPI init failed (dma_pa=%#llx)\n", sy_dma_pa);
++		thread_terminate(current_thread());
++		return;
++	}
++	say("songyuan: GPI DMA ready (pa=%#llx, sel=%u)\n", sy_dma_pa, se_clock_select);
++	uint8_t idh = 0, idl = 0, fw = 0;
++	if (!(sy_fts_read(0xa3, &idh, 1) && sy_fts_read(0x9f, &idl, 1) && idh == 0x58 && idl == 0x83)) {
++		uint64_t fw_len = 0;
++		const uint8_t *fw_buf = annibale_image_file("fw", "focaltech_ts_fw_songyuan.bin", &fw_len, NULL);
++		say("songyuan: chip not in FW mode (id=%02x%02x), loading PRAM fw (%llu bytes)\n", idh, idl, fw_len);
++		if (fw_buf != NULL && fw_len > 0x120) {
++			uint8_t aa = 0xaa, bid[2] = { 0 };
++			gpio_set(SY_PIN_RESET, false);
++			sleep_ms(5);
++			gpio_set(SY_PIN_RESET, true);
++			sleep_ms(12);
++			(void)sy_fts_write(0x55, &aa, 1);
++			sleep_ms(12);
++			(void)sy_fts_read(0x90, bid, 2);
++			say("songyuan: boot ROM id=%02x%02x\n", bid[0], bid[1]);
++			bool pok = true;
++			for (uint32_t off = 0; off < (uint32_t)fw_len; off += 2048) {
++				uint32_t chunk = (uint32_t)fw_len - off;
++				if (chunk > 2048) chunk = 2048;
++				uint8_t addr3[3] = { (uint8_t)(off >> 16), (uint8_t)(off >> 8), (uint8_t)off };
++				if (!sy_fts_write(0xad, addr3, 3) || !sy_fts_write(0xae, fw_buf + off, chunk)) {
++					say("songyuan: PRAM write failed at %#x\n", off);
++					pok = false;
++					break;
++				}
++			}
++			if (pok) {
++				(void)sy_fts_write(0x08, NULL, 0);
++				sleep_ms(220);
++			}
++		}
++		for (int i = 0; i < 6; i++) {
++			if (sy_fts_read(0xa3, &idh, 1) && sy_fts_read(0x9f, &idl, 1) && idh == 0x58 && idl == 0x83) {
++				break;
++			}
++			sleep_ms(100);
++		}
++	}
++	(void)sy_fts_read(0xa6, &fw, 1);
++	uint8_t zero = 0, raw_reg = 0xff;
++	(void)sy_fts_write(0x9e, &zero, 1);
++	sleep_ms(10);
++	(void)sy_fts_read(0x9e, &raw_reg, 1);
++	say("songyuan: FocalTech IC %02x%02x fw %#x reg9e=%#x (se_hz=%u, int=%u)\n", idh, idl, fw, raw_reg, se_source_hz, gpio_get(SY_PIN_INT));
++	if (idh != 0x58 || idl != 0x83) {
++		thread_terminate(current_thread());
++		return;
++	}
++
++	struct { bool down, seen; uint32_t x, y; } ct[SY_FTS_MAX_TOUCHES] = { 0 };
++	uint8_t rep[SY_FTS_REPORT_LEN];
++	unsigned logged = 0, raw_logged = 0;
++	for (;;) {
++		if (sy_fts_read(0x01, rep, sizeof(rep))) {
++			if (rep[0] == 0xa5 && (rep[1] >> 4) == 5) {
++				sleep_us(poll_us);
++				continue;
++			}
++			uint32_t fmt = (rep[1] >> 4) & 0x0f;
++			uint32_t count = rep[1] & 0x0f;
++			if (count != 0 && count <= SY_FTS_MAX_TOUCHES && raw_logged++ < 6) {
++				say("songyuan: rep fmt=%u cnt=%u bytes=%02x %02x | %02x %02x %02x %02x %02x %02x\n",
++				    fmt, count, rep[0], rep[1], rep[4], rep[5], rep[6], rep[7], rep[8], rep[9]);
++			}
++			for (uint32_t i = 0; i < SY_FTS_MAX_TOUCHES; i++) ct[i].seen = false;
++			if (count > 0 && count <= SY_FTS_MAX_TOUCHES) {
++				for (uint32_t i = 0; i < count; i++) {
++					const uint8_t *t = (fmt == 2) ? (rep + 4 + 8 * i) : (rep + 2 + 6 * i);
++					uint32_t fid = (t[2] >> 4) & 0x0f;
++					uint32_t ev = (t[0] >> 6) & 0x3;
++					if (fid >= SY_FTS_MAX_TOUCHES || ev == 3) continue;
++					if (ev == 1) {
++						ct[fid].seen = true;
++						if (ct[fid].down) {
++							ct[fid].down = false;
++							annibale_touch_post(ANNIBALE_TOUCH_UP, fid, ct[fid].x, ct[fid].y);
++						}
++						continue;
++					}
++					uint32_t rx = ((uint32_t)(t[0] & 0x0f) << 8) | t[1];
++					uint32_t ry = ((uint32_t)(t[2] & 0x0f) << 8) | t[3];
++					if (rx >= SY_MAX_X) rx = SY_MAX_X - 1;
++					if (ry >= SY_MAX_Y) ry = SY_MAX_Y - 1;
++					uint32_t sx = (uint32_t)(((uint64_t)rx * 65535) / (SY_MAX_X - 1));
++					uint32_t sy = (uint32_t)(((uint64_t)ry * 65535) / (SY_MAX_Y - 1));
++					ct[fid].seen = true;
++					if (!ct[fid].down) {
++						ct[fid].down = true;
++						annibale_touch_post(ANNIBALE_TOUCH_DOWN, fid, sx, sy);
++						if (logged++ < 12) {
++							say("songyuan: touch down id=%u (%u,%u -> %u,%u)\n", fid, rx, ry, sx, sy);
++						}
++					} else if (ct[fid].x != sx || ct[fid].y != sy) {
++						annibale_touch_post(ANNIBALE_TOUCH_MOVE, fid, sx, sy);
++					}
++					ct[fid].x = sx;
++					ct[fid].y = sy;
++				}
++			}
++			for (uint32_t i = 0; i < SY_FTS_MAX_TOUCHES; i++) {
++				if (!ct[i].seen && ct[i].down) {
++					ct[i].down = false;
++					annibale_touch_post(ANNIBALE_TOUCH_UP, i, ct[i].x, ct[i].y);
++				}
++			}
++		}
++		sleep_us(poll_us);
++	}
++}
++
++void songyuan_touch_init(void)
++{
++    uint32_t enabled=0;thread_t thread;
++    if(PE_parse_boot_argn("songyuantouch",&enabled,sizeof(enabled)) && enabled &&
++#ifdef SONGYUAN_TOUCH_EXPERIMENTAL
++       1 &&
++#else
++       0 && /* no DMA handback contract yet: cannot enable from boot args */
++#endif
++       kernel_thread_start(songyuan_touch_thread,NULL,&thread)==KERN_SUCCESS) thread_deallocate(thread);
++}
+diff --git a/xnu/files/iokit/Kernel/MiniFramebufferFlip.inc b/xnu/files/iokit/Kernel/MiniFramebufferFlip.inc
+index 5604cd8..f956f0e 100644
+--- a/xnu/files/iokit/Kernel/MiniFramebufferFlip.inc
++++ b/xnu/files/iokit/Kernel/MiniFramebufferFlip.inc
+@@ -358,6 +358,9 @@ flip_kick(void)
+ static void
+ flip_start(uint64_t fb, uint8_t * fbBase, uint32_t bytes, uint32_t rows)
+ {
++#ifdef SONGYUAN_PORT
++    return; /* inherited GOP only until SM8850 DPU/DSI is mapped */
++#endif
+ 	uint64_t b;
+ 
+ 	if ((gFlip == 0 && gDim == 0 && gDcs == 0) || !flip_clocks() ||
+diff --git a/xnu/files/osfmk/arm64/loader_return.c b/xnu/files/osfmk/arm64/loader_return.c
+index 01e7a5e..44b388e 100644
+--- a/xnu/files/osfmk/arm64/loader_return.c
++++ b/xnu/files/osfmk/arm64/loader_return.c
+@@ -814,7 +814,9 @@ loader_return(void)
+ 		loader_panic_sync_ufs("loader_return", 1);
+ 	}
+ 
++#ifndef SONGYUAN_PORT
+ 	adreno8_return_quiesce();       /* the GMU back in reset and its translation off without parking */
++#endif
+ 	/*
+ 	 * The camera and iris return paths reclaim the shared apps SMMU with lockless MMIO, assuming
+ 	 * the other CPUs stopped. psci_smp_stop_others() leaves a core running on stop-timeout, so
+@@ -827,18 +829,30 @@ loader_return(void)
+ 	bool cpus_stopped = true;
+ #endif
+ 	bool ufs_quiesced = cpus_stopped && annibale_ufs_quiesce();
+-	bool iris_quiesced = cpus_stopped && annibale_iris_return_quiesce();
+-	bool cam_quiesced = cpus_stopped && annibale_camera_return_quiesce();
+-	bool modem_quiesced = annibale_modem_return_quiesce();
++	bool iris_quiesced = cpus_stopped;
++#ifndef SONGYUAN_PORT
++    iris_quiesced = cpus_stopped && annibale_iris_return_quiesce();
++#endif
++	bool cam_quiesced = cpus_stopped;
++#ifndef SONGYUAN_PORT
++    cam_quiesced = cpus_stopped && annibale_camera_return_quiesce();
++#endif
++	bool modem_quiesced = true;
++#ifndef SONGYUAN_PORT
++    modem_quiesced = annibale_modem_return_quiesce();
++#endif
+ #if defined(GENERIC_GIC_V3_IRQ)
+ 	bool its_quiesced = gic_v3_its_queue_close();
+ #else
+ 	bool its_quiesced = true;
+ #endif
++#ifndef SONGYUAN_PORT
+ 	annibale_wifi_quiesce();         /* the Wi-Fi DSP, if it still runs (a panic), is not left to itself */
+ 	annibale_haptic_quiesce();      /* or the PMIC's haptics block of the other phone, if it was configured */
+ 	annibale_torch_quiesce();       /* or the other phone's, lit on its PMIC's flash module */
++#endif
+ 	bool display_quiesced = cpus_stopped;
++#ifndef SONGYUAN_PORT
+ 	if (cpus_stopped) {
+ 		if (annibale_halting_poweroff) {
+ 			MiniIOMobileFramebufferPowerOff();
+@@ -847,6 +861,7 @@ loader_return(void)
+ 		}
+ 	}
+ 
++#endif
+ 	hv_wdt_pet_NOW();
+ 	/* reason 3 keeps loader memory held even if every kernel CPU is off. */
+ 	uint64_t held_device = !iris_quiesced ? 9 : !cam_quiesced ? 10 : !modem_quiesced ? 4 : !its_quiesced ? 11 :
+@@ -917,9 +932,11 @@ loader_return_timer(__unused thread_call_param_t p0, __unused thread_call_param_
+ 		loader_panic_sync_ufs("return_panic_timer", 2);
+ 	}
+ 	if (!as_panic) {
++#ifndef SONGYUAN_PORT
+ 		annibale_var_save_on_return();   /* the data volume kept, while the system is still whole */
+ 		annibale_wifi_stop();            /* and the Wi-Fi DSP, if it runs, shut down */
+ 		annibale_modem_stop();
++#endif
+ 	}
+ 	if (PE_parse_boot_argn("return_cpu", &cpu, sizeof(cpu)) && cpu <= (uint32_t)ml_get_max_cpu_number() &&
+ 	    cpu_xcall((int)cpu, loader_return_test, (void *)(uintptr_t)(as_panic ? 2 : 1)) == KERN_SUCCESS) {
+@@ -962,9 +979,11 @@ loader_stop_poll(__unused thread_call_param_t p0, __unused thread_call_param_t p
+ 		for (const char *c = banner; *c; c++) {
+ 			loader_log_putc(*c);
+ 		}
++#ifndef SONGYUAN_PORT
+ 		annibale_var_save_on_return();
+ 		annibale_wifi_stop();
+ 		annibale_modem_stop();
++#endif
+ 		loader_return();
+ 	}
+ 	clock_interval_to_deadline(100, NSEC_PER_MSEC, &deadline);
+diff --git a/xnu26/build-macos.sh b/xnu26/build-macos.sh
+index 99bc228..e230391 100755
+--- a/xnu26/build-macos.sh
++++ b/xnu26/build-macos.sh
+@@ -168,8 +168,8 @@ fi
+ # The reserved-identifier warnings go off here too: makedefs only reads per-file $@_CWARNFLAGS_ADD, so a
+ # global CWARNFLAGS_ADD does nothing, and a full build otherwise logs about 230,000 of them (200 MB).
+ # clang applies -Wno-X wherever it stands relative to the -Weverything that CWARNFLAGS adds later.
+-${MAKE:-gmake} XCRUN="$XNU26_ROOT/xnu26/xcrun" SDKROOT="$XNU26_SDK" ANNIBALE_OBJECTS="$LX" \
+-  RC_NONARCH_CFLAGS="-ffile-prefix-map=$SRC/= -Wno-reserved-identifier -Wno-reserved-macro-identifier" \
++${MAKE:-make} XCRUN="$XNU26_ROOT/xnu26/xcrun" SDKROOT="$XNU26_SDK" ANNIBALE_OBJECTS="$LX" \
++  RC_NONARCH_CFLAGS="-ffile-prefix-map=$SRC/= -Wno-reserved-identifier -Wno-reserved-macro-identifier -DSONGYUAN_PORT=1" \
+   ARCH_CONFIGS=ARM64 MACHINE_CONFIGS=${MACHINE:-BCM2837} KERNEL_CONFIGS=${KERNEL_CONFIG:-DEVELOPMENT} \
+   ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG=arm64 BUILD_WERROR=0 BUILD_LTO=0 DO_CTFMERGE=0 BUILD_DSYM=${BUILD_DSYM:-0} LOGCOLORS=n \
+   KEXT_CREATE_SYMBOL_SET=/usr/bin/true "${make_args[@]}" || exit $?
+diff --git a/xnu26/patches/01-Makefile.patch b/xnu26/patches/01-Makefile.patch
+index 003427b..9bc7684 100644
+--- a/xnu26/patches/01-Makefile.patch
++++ b/xnu26/patches/01-Makefile.patch
+@@ -8,8 +8,8 @@ index d1aaba5ea82f..1000596174ed 100644
+  
+ -export SYSCTL_HW_PHYSICALCPU := $(shell /usr/sbin/sysctl -n hw.physicalcpu)
+ -export SYSCTL_HW_LOGICALCPU  := $(shell /usr/sbin/sysctl -n hw.logicalcpu)
+-+export SYSCTL_HW_PHYSICALCPU := $(shell nproc)
+-+export SYSCTL_HW_LOGICALCPU  := $(shell nproc)
+++export SYSCTL_HW_PHYSICALCPU := $(shell if command -v nproc >/dev/null 2>&1; then nproc; else sysctl -n hw.logicalcpu; fi)
+++export SYSCTL_HW_LOGICALCPU  := $(shell if command -v nproc >/dev/null 2>&1; then nproc; else sysctl -n hw.logicalcpu; fi)
+  MAKEJOBS := --jobs=$(shell expr $(SYSCTL_HW_LOGICALCPU) + 1)
+  
+  default: install
+@@ -19,8 +19,8 @@ index d1aaba5ea82f..1000596174ed 100644
+  
+ -export SYSCTL_HW_PHYSICALCPU := $(shell /usr/sbin/sysctl -n hw.physicalcpu)
+ -export SYSCTL_HW_LOGICALCPU  := $(shell /usr/sbin/sysctl -n hw.logicalcpu)
+-+export SYSCTL_HW_PHYSICALCPU := $(shell nproc)
+-+export SYSCTL_HW_LOGICALCPU  := $(shell nproc)
+++export SYSCTL_HW_PHYSICALCPU := $(shell if command -v nproc >/dev/null 2>&1; then nproc; else sysctl -n hw.logicalcpu; fi)
+++export SYSCTL_HW_LOGICALCPU  := $(shell if command -v nproc >/dev/null 2>&1; then nproc; else sysctl -n hw.logicalcpu; fi)
+  MAKEJOBS := --jobs=$(shell expr $(SYSCTL_HW_LOGICALCPU) + 1)
+  
+  default: install
+@@ -30,8 +30,8 @@ index d1aaba5ea82f..1000596174ed 100644
+  #
+ -export SYSCTL_HW_PHYSICALCPU := $(shell /usr/sbin/sysctl -n hw.physicalcpu)
+ -export SYSCTL_HW_LOGICALCPU  := $(shell /usr/sbin/sysctl -n hw.logicalcpu)
+-+export SYSCTL_HW_PHYSICALCPU := $(shell nproc)
+-+export SYSCTL_HW_LOGICALCPU  := $(shell nproc)
+++export SYSCTL_HW_PHYSICALCPU := $(shell if command -v nproc >/dev/null 2>&1; then nproc; else sysctl -n hw.logicalcpu; fi)
+++export SYSCTL_HW_LOGICALCPU  := $(shell if command -v nproc >/dev/null 2>&1; then nproc; else sysctl -n hw.logicalcpu; fi)
+  MAKEJOBS := --jobs=$(shell expr $(SYSCTL_HW_LOGICALCPU) + 1)
+  
+  TOP_TARGETS = \
+diff --git a/xnu26/patches/04-bsd%conf%files.patch b/xnu26/patches/04-bsd%conf%files.patch
+index c369afc..1cd6dc3 100644
+--- a/xnu26/patches/04-bsd%conf%files.patch
++++ b/xnu26/patches/04-bsd%conf%files.patch
+@@ -2,11 +2,12 @@ diff --git a/bsd/conf/files b/bsd/conf/files
+ index 60d8aa6..f8d3038 100644
+ --- a/bsd/conf/files
+ +++ b/bsd/conf/files
+-@@ -108,6 +108,73 @@ bsd/dev/munge.c 			optional config_requires_u32_munging
++@@ -108,6 +108,74 @@ bsd/dev/munge.c 			optional config_requires_u32_munging
+  bsd/dev/unix_startup.c			standard
+  
+  bsd/dev/monotonic.c         optional config_cpu_counters
+ +bsd/dev/annibale/annibale_bt_probe.c		standard
+++bsd/dev/songyuan/songyuan_touch.c	standard
+ +bsd/dev/annibale/annibale_input.c		standard
+ +bsd/dev/annibale/annibale_threads.c	standard
+ +bsd/dev/annibale/annibale_virtio_input.c	standard
+diff --git a/xnu26/patches/21-bsd%vm%vm_unix.c.patch b/xnu26/patches/21-bsd%vm%vm_unix.c.patch
+index 7271989..f773745 100644
+--- a/xnu26/patches/21-bsd%vm%vm_unix.c.patch
++++ b/xnu26/patches/21-bsd%vm%vm_unix.c.patch
+@@ -1,8 +1,23 @@
+ diff --git a/bsd/vm/vm_unix.c b/bsd/vm/vm_unix.c
+-index 64d187a50afc..1c3ff6ff16ff 100644
++index 64d187a..4c920aa 100644
+ --- a/bsd/vm/vm_unix.c
+ +++ b/bsd/vm/vm_unix.c
+-@@ -1724,7 +1724,19 @@ after_root_check:
++@@ -1716,7 +1716,13 @@ after_root_check:
++ 		 * is either on the root volume or in the preboot cryptex volume.
++ 		 */
++ 		assert(rdir_vp != NULL);
++-		if (srfmp->vp->v_mount != rdir_vp->v_mount) {
+++        /* Follow a readonly bind alias for volume provenance only. Keep the opened
+++         * vnode for signature verification, paging and UBC code-signing state. */
+++        vnode_t policy_backing = NULLVP, policy_vp = srfmp->vp;
+++        extern int bindfs_getbackingvnode(vnode_t, vnode_t *);
+++        if ((vnode_mount(policy_vp)->mnt_flag & MNT_RDONLY) &&
+++            bindfs_getbackingvnode(policy_vp,&policy_backing)==0) policy_vp=policy_backing;
+++		if (policy_vp->v_mount != rdir_vp->v_mount) {
++ 			vnode_t preboot_vp = NULL;
++ #if XNU_TARGET_OS_OSX
++ #define PREBOOT_CRYPTEX_PATH "/System/Volumes/Preboot/Cryptexes"
++@@ -1724,7 +1730,19 @@ after_root_check:
+  #define PREBOOT_CRYPTEX_PATH "/private/preboot/Cryptexes"
+  #endif
+  			error = vnode_lookup(PREBOOT_CRYPTEX_PATH, 0, &preboot_vp, vfs_context_current());
+@@ -13,13 +28,27 @@ index 64d187a50afc..1c3ff6ff16ff 100644
+ +			 * that volume's; this port mounts the image there as it is (bsd/miscfs/apfs), a
+ +			 * mount of its own whose covered directory is Preboot's Cryptexes/<name>.
+ +			 */
+-+			if (error == 0 && srfmp->vp->v_mount != preboot_vp->v_mount &&
+-+			    srfmp->vp->v_mount != NULL && srfmp->vp->v_mount->mnt_vnodecovered != NULLVP &&
+-+			    srfmp->vp->v_mount->mnt_vnodecovered->v_mount == preboot_vp->v_mount &&
+-+			    srfmp->vp->v_mount->mnt_vnodecovered->v_parent == preboot_vp) {
+++			if (error == 0 && policy_vp->v_mount != preboot_vp->v_mount &&
+++			    policy_vp->v_mount != NULL && policy_vp->v_mount->mnt_vnodecovered != NULLVP &&
+++			    policy_vp->v_mount->mnt_vnodecovered->v_mount == preboot_vp->v_mount &&
+++			    policy_vp->v_mount->mnt_vnodecovered->v_parent == preboot_vp) {
+ +				(void)vnode_put(preboot_vp);
+ +				preboot_vp = NULL;
+-+			} else if (error || srfmp->vp->v_mount != preboot_vp->v_mount) {
+++			} else if (error || policy_vp->v_mount != preboot_vp->v_mount) {
+  				SHARED_REGION_TRACE_ERROR(
+  					("shared_region: %p [%d(%s)] map(%p:'%s'): "
+  					"not on process' root volume nor preboot volume\n",
++@@ -1736,11 +1754,13 @@ after_root_check:
++ 				if (preboot_vp) {
++ 					(void)vnode_put(preboot_vp);
++ 				}
+++				if (policy_backing != NULLVP) vnode_put(policy_backing);
++ 				goto done;
++ 			} else if (preboot_vp) {
++ 				(void)vnode_put(preboot_vp);
++ 			}
++ 		}
+++        if (policy_backing != NULLVP) vnode_put(policy_backing);
++ #endif /* CONFIG_CSR */
++ 
++ 		if (scdir_enforce) {
+diff --git a/xnuloader/identity_v54.h b/xnuloader/identity_v54.h
+new file mode 100644
+index 0000000..a8c1458
+--- /dev/null
++++ b/xnuloader/identity_v54.h
+@@ -0,0 +1,274 @@
++/* Generated by mkidentity.py from the device tree of the iOS firmware. Do not edit. */
++/* 7 properties */
++static const struct identity_prop v54_identity_root[] = {
++	{ "target-type", 0, 4 },
++	{ "manufacturer", 4, 11 },
++	{ "target-sub-type", 15, 6 },
++	{ "compatible", 21, 26 },
++	{ "model", 47, 11 },
++	{ "device-tree-tag", 58, 33 },
++	{ "device_type", 91, 8 },
++};
++static const unsigned char v54_identity_root_data[] = {
++	0x56, 0x35, 0x34, 0x00, 0x41, 0x70, 0x70, 0x6c, 0x65, 0x20, 0x49, 0x6e, 0x63, 0x2e, 0x00, 0x56, 0x35, 0x34, 0x41, 0x50,
++	0x00, 0x56, 0x35, 0x34, 0x41, 0x50, 0x00, 0x69, 0x50, 0x68, 0x6f, 0x6e, 0x65, 0x31, 0x38, 0x2c, 0x32, 0x00, 0x41, 0x70,
++	0x70, 0x6c, 0x65, 0x41, 0x52, 0x4d, 0x00, 0x69, 0x50, 0x68, 0x6f, 0x6e, 0x65, 0x31, 0x38, 0x2c, 0x32, 0x00, 0x45, 0x6d,
++	0x62, 0x65, 0x64, 0x64, 0x65, 0x64, 0x44, 0x65, 0x76, 0x69, 0x63, 0x65, 0x54, 0x72, 0x65, 0x65, 0x73, 0x2d, 0x31, 0x31,
++	0x31, 0x35, 0x36, 0x2e, 0x31, 0x36, 0x30, 0x2e, 0x32, 0x33, 0x00, 0x62, 0x6f, 0x6f, 0x74, 0x72, 0x6f, 0x6d, 0x00,
++};
++
++/* 102 properties */
++static const struct identity_prop v54_identity_product[] = {
++	{ "ptp-large-files", 0, 4 },
++	{ "artwork-scale-factor", 4, 4 },
++	{ "low-power-wallet-mode", 8, 4 },
++	{ "rear-cam-offset-from-center", 12, 20 },
++	{ "allow-32bit-apps", 32, 4 },
++	{ "device-perf-memory-class", 36, 4 },
++	{ "compatible-device-fallback", 40, 11 },
++	{ "chrome-identifier", 51, 38 },
++	{ "thin-bezel", 89, 4 },
++	{ "supports-camera-button", 93, 4 },
++	{ "unique-model", 97, 6 },
++	{ "product-id", 103, 20 },
++	{ "graphics-featureset-class", 123, 8 },
++	{ "activation-protocol-version", 131, 4 },
++	{ "supports-gray-dimming", 135, 0 },
++	{ "artwork-dynamic-displaymode", 135, 2 },
++	{ "nfc-express", 137, 4 },
++	{ "hearingaid-audio-equalization", 141, 4 },
++	{ "graphics-featureset-fallbacks", 145, 80 },
++	{ "itunes-min-ver", 225, 4 },
++	{ "front-cam-rotation-isp", 229, 4 },
++	{ "supports-avatars", 233, 0 },
++	{ "volume-up-button-location", 233, 20 },
++	{ "builtin-mics", 253, 4 },
++	{ "bluetooth-le", 257, 4 },
++	{ "car-integration", 261, 4 },
++	{ "has-applelpm", 265, 4 },
++	{ "gps-capable", 269, 4 },
++	{ "hme-in-arkit", 273, 4 },
++	{ "mobiledevice-min-ver", 277, 12 },
++	{ "carplay-2", 289, 4 },
++	{ "single-stage-boot", 293, 4 },
++	{ "oled-display", 297, 4 },
++	{ "find-my", 301, 4 },
++	{ "device-color-policy", 305, 4 },
++	{ "framebuffer-identifier", 309, 37 },
++	{ "product-description", 346, 18 },
++	{ "display-mirroring", 364, 4 },
++	{ "alisha", 368, 4 },
++	{ "supports-maps-optical-heading", 372, 0 },
++	{ "compatible-app-variant", 372, 2 },
++	{ "artwork-device-idiom", 374, 6 },
++	{ "public-key-accelerator", 380, 4 },
++	{ "supports-personal-translator", 384, 4 },
++	{ "volume-down-button-location", 388, 20 },
++	{ "watch-companion", 408, 4 },
++	{ "front-cam-offset-from-center", 412, 20 },
++	{ "ui-background-quality", 432, 4 },
++	{ "ephemeral-data-mode", 436, 4 },
++	{ "app-macho-architecture", 440, 7 },
++	{ "partition-style", 447, 4 },
++	{ "bmu2-chip-id", 451, 4 },
++	{ "personal-hotspot", 455, 4 },
++	{ "exclaves-enabled", 459, 4 },
++	{ "ringer-button-location", 463, 20 },
++	{ "supports-lotx", 483, 4 },
++	{ "supports-recoveryos", 487, 4 },
++	{ "artwork-display-gamut", 491, 3 },
++	{ "hearingaid-low-energy-audio", 494, 4 },
++	{ "lockdown-certtype", 498, 4 },
++	{ "island-notch-location", 502, 4 },
++	{ "sandman-support", 506, 4 },
++	{ "supports-burnin-mitigation", 510, 4 },
++	{ "bmu-num-enabled", 514, 4 },
++	{ "low-power-express", 518, 4 },
++	{ "supports-pearl-motion-detection", 522, 0 },
++	{ "hme-refresh-rate", 522, 4 },
++	{ "sub-product-type", 526, 11 },
++	{ "product-name", 537, 18 },
++	{ "RF-exposure-separation-distance", 555, 4 },
++	{ "collision-sos", 559, 0 },
++	{ "bmu-chip-id", 559, 4 },
++	{ "iap2-protocol-supported", 563, 4 },
++	{ "offline-dictation", 567, 4 },
++	{ "udid-version", 571, 4 },
++	{ "wifi-chipset", 575, 8 },
++	{ "fdr-product-type", 583, 11 },
++	{ "high-bandwidth-radio", 594, 4 },
++	{ "ui-pip", 598, 4 },
++	{ "bluetooth-lea2", 602, 4 },
++	{ "hid-workgroup-interval", 606, 4 },
++	{ "has-exclaves", 610, 4 },
++	{ "bmu-num-supported", 614, 4 },
++	{ "camera-button-location", 618, 20 },
++	{ "ucrt-enforced", 638, 4 },
++	{ "ui-reachability", 642, 4 },
++	{ "location-reminders", 646, 4 },
++	{ "has-boot-chime", 650, 4 },
++	{ "bmu2-board-id", 654, 4 },
++	{ "artwork-device-subtype", 658, 4 },
++	{ "large-format-phone", 662, 4 },
++	{ "has-virtualization", 666, 4 },
++	{ "dictation", 670, 4 },
++	{ "usb-c-smc-pwr", 674, 0 },
++	{ "external-hdr", 674, 0 },
++	{ "baseband-chipset", 674, 6 },
++	{ "bmu-board-id", 680, 4 },
++	{ "assistant", 684, 4 },
++	{ "display-corner-radius", 688, 8 },
++	{ "siri-gesture", 696, 4 },
++	{ "side-button-location", 700, 20 },
++	{ "ui-weather-quality", 720, 4 },
++};
++static const unsigned char v54_identity_product_data[] = {
++	0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0xea, 0xbb, 0x00, 0x00, 0x2e, 0x60, 0x00, 0x00,
++	0x5b, 0x0b, 0x00, 0x00, 0xe8, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0c, 0x00, 0x00, 0x00,
++	0x69, 0x50, 0x68, 0x6f, 0x6e, 0x65, 0x31, 0x37, 0x2c, 0x32, 0x00, 0x63, 0x6f, 0x6d, 0x2e, 0x61, 0x70, 0x70, 0x6c, 0x65,
++	0x2e, 0x64, 0x74, 0x2e, 0x64, 0x65, 0x76, 0x69, 0x63, 0x65, 0x6b, 0x69, 0x74, 0x2e, 0x63, 0x68, 0x72, 0x6f, 0x6d, 0x65,
++	0x2e, 0x70, 0x68, 0x6f, 0x6e, 0x65, 0x31, 0x32, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x56, 0x35, 0x34,
++	0x41, 0x50, 0x00, 0x19, 0x8f, 0x22, 0x78, 0x00, 0x20, 0xde, 0x24, 0xb0, 0x92, 0xbe, 0xad, 0x66, 0x16, 0xe6, 0xf8, 0x80,
++	0x85, 0xe3, 0x3c, 0x41, 0x50, 0x50, 0x4c, 0x45, 0x31, 0x30, 0x00, 0x02, 0x00, 0x00, 0x00, 0x30, 0x00, 0x01, 0x00, 0x00,
++	0x00, 0x01, 0x00, 0x00, 0x00, 0x41, 0x50, 0x50, 0x4c, 0x45, 0x39, 0x3a, 0x41, 0x50, 0x50, 0x4c, 0x45, 0x38, 0x3a, 0x41,
++	0x50, 0x50, 0x4c, 0x45, 0x37, 0x3a, 0x41, 0x50, 0x50, 0x4c, 0x45, 0x36, 0x3a, 0x41, 0x50, 0x50, 0x4c, 0x45, 0x35, 0x3a,
++	0x41, 0x50, 0x50, 0x4c, 0x45, 0x34, 0x3a, 0x41, 0x50, 0x50, 0x4c, 0x45, 0x33, 0x3a, 0x41, 0x50, 0x50, 0x4c, 0x45, 0x33,
++	0x76, 0x31, 0x3a, 0x41, 0x50, 0x50, 0x4c, 0x45, 0x32, 0x3a, 0x41, 0x50, 0x50, 0x4c, 0x45, 0x31, 0x3a, 0x47, 0x4c, 0x45,
++	0x53, 0x32, 0x2c, 0x30, 0x00, 0x00, 0x02, 0x0b, 0x00, 0x0e, 0x01, 0x00, 0x00, 0x18, 0x1e, 0x0b, 0x00, 0xfc, 0x27, 0x18,
++	0x00, 0x26, 0x29, 0x06, 0x00, 0x80, 0xb5, 0x01, 0x00, 0x10, 0x27, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
++	0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x31, 0x38, 0x32,
++	0x37, 0x2e, 0x31, 0x30, 0x30, 0x2e, 0x31, 0x34, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
++	0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x45, 0x42, 0x33, 0x31, 0x43, 0x30, 0x45, 0x32, 0x2d, 0x35, 0x32,
++	0x45, 0x30, 0x2d, 0x34, 0x33, 0x30, 0x45, 0x2d, 0x42, 0x34, 0x44, 0x41, 0x2d, 0x34, 0x32, 0x34, 0x32, 0x44, 0x32, 0x38,
++	0x38, 0x31, 0x41, 0x46, 0x46, 0x00, 0x69, 0x50, 0x68, 0x6f, 0x6e, 0x65, 0x20, 0x31, 0x37, 0x20, 0x50, 0x72, 0x6f, 0x20,
++	0x4d, 0x61, 0x78, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x30, 0x00, 0x70, 0x68, 0x6f, 0x6e, 0x65, 0x00,
++	0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x18, 0x1e, 0x0b, 0x00, 0xfc, 0x27, 0x18, 0x00, 0xd6, 0x53, 0x08, 0x00,
++	0x80, 0xb5, 0x01, 0x00, 0x10, 0x27, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x4a, 0x20, 0x01, 0x00, 0xad, 0x1c, 0x00, 0x00,
++	0x75, 0x15, 0x00, 0x00, 0xe8, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++	0x61, 0x72, 0x6d, 0x36, 0x34, 0x65, 0x00, 0x69, 0x4f, 0x53, 0x00, 0x05, 0xe5, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
++	0x00, 0x00, 0x00, 0x18, 0x1e, 0x0b, 0x00, 0xfc, 0x27, 0x18, 0x00, 0x7e, 0x50, 0x04, 0x00, 0x88, 0x0d, 0x01, 0x00, 0x10,
++	0x27, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x50, 0x33, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00,
++	0x00, 0x00, 0x90, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00,
++	0x00, 0x00, 0x55, 0x00, 0x00, 0x00, 0x69, 0x50, 0x68, 0x6f, 0x6e, 0x65, 0x31, 0x38, 0x2c, 0x32, 0x00, 0x69, 0x50, 0x68,
++	0x6f, 0x6e, 0x65, 0x20, 0x31, 0x37, 0x20, 0x50, 0x72, 0x6f, 0x20, 0x4d, 0x61, 0x78, 0x00, 0x05, 0x00, 0x00, 0x00, 0x05,
++	0xe5, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x70, 0x72, 0x6f, 0x78, 0x69,
++	0x6d, 0x61, 0x00, 0x69, 0x50, 0x68, 0x6f, 0x6e, 0x65, 0x31, 0x38, 0x2c, 0x32, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00,
++	0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x18, 0x1e,
++	0x0b, 0x00, 0x24, 0x28, 0x18, 0x00, 0x24, 0x5e, 0x0f, 0x00, 0xd0, 0x9b, 0x02, 0x00, 0x10, 0x27, 0x00, 0x00, 0x01, 0x00,
++	0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x54, 0x35, 0x00, 0x00, 0x34, 0x0b,
++	0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x6d, 0x61, 0x76, 0x32, 0x35, 0x00,
++	0x54, 0x33, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3e, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
++	0x40, 0x1e, 0x0b, 0x00, 0x24, 0x28, 0x18, 0x00, 0xc5, 0xbb, 0x06, 0x00, 0x36, 0xb3, 0x02, 0x00, 0x10, 0x27, 0x00, 0x00,
++	0x64, 0x00, 0x00, 0x00,
++};
++
++/* 3 properties */
++static const struct identity_prop v54_identity_haptics[] = {
++	{ "closed-loop", 0, 4 },
++	{ "supports-3rd-party-haptics", 4, 4 },
++	{ "power-control-features", 8, 4 },
++};
++static const unsigned char v54_identity_haptics_data[] = {
++	0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
++};
++
++/* 65 properties */
++static const struct identity_prop v54_identity_camera[] = {
++	{ "photos-live-video-rendering", 0, 0 },
++	{ "rear-auto-hdr", 0, 4 },
++	{ "live-photo-capture", 4, 4 },
++	{ "front-cam-superwide-capability", 8, 4 },
++	{ "live-photo-auto", 12, 4 },
++	{ "rear-burst", 16, 4 },
++	{ "rear-max-burst-length", 20, 4 },
++	{ "rear-max-video-frame_rate", 24, 4 },
++	{ "pearl-camera", 28, 4 },
++	{ "front-max-slomo-video-fps-720p", 32, 4 },
++	{ "rear-max-video-zoom", 36, 4 },
++	{ "front-max-video-fps-4k", 40, 4 },
++	{ "rear-max-slomo-video-fps-1080p", 44, 4 },
++	{ "portrait-lighting-strength", 48, 4 },
++	{ "pipelined-stillimage-capability", 52, 4 },
++	{ "front-max-burst-length", 56, 4 },
++	{ "rear-hdr-on", 60, 4 },
++	{ "camera-hdr-version", 64, 4 },
++	{ "live-effects", 68, 4 },
++	{ "p3-color-space-video-recording", 72, 4 },
++	{ "front-hdr-on", 76, 4 },
++	{ "front-flash-capability", 80, 4 },
++	{ "rear-max-video-fps-720p", 84, 4 },
++	{ "flash", 88, 4 },
++	{ "front-max-video-zoom", 92, 4 },
++	{ "front-auto-hdr", 96, 4 },
++	{ "spatial-over-capture", 100, 4 },
++	{ "stage-light-portrait-preview", 104, 4 },
++	{ "front-auto-focus", 108, 4 },
++	{ "panorama", 112, 4 },
++	{ "rear-slowmo", 116, 4 },
++	{ "rear-max-slomo-video-fps-720p", 120, 4 },
++	{ "front-slowmo", 124, 4 },
++	{ "rear-variable-frame-rate", 128, 4 },
++	{ "moment-capture", 132, 4 },
++	{ "rear-max-video-fps-4k", 136, 4 },
++	{ "video-stills", 140, 4 },
++	{ "rear-cam-sup-wide-af-capability", 144, 4 },
++	{ "rear-hdr", 148, 4 },
++	{ "front-burst-image-duration", 152, 4 },
++	{ "rear-max-video-fps-1080p", 156, 4 },
++	{ "aggregate-cam-video-zoom", 160, 4 },
++	{ "photo-capture-on-touch-down", 164, 4 },
++	{ "front-max-video-fps-720p", 168, 4 },
++	{ "rear-burst-image-duration", 172, 4 },
++	{ "rear-stage-light-portrait", 176, 4 },
++	{ "aggregate-cam-photo-zoom", 180, 4 },
++	{ "front-max-slomo-video-fps-1080p", 184, 4 },
++	{ "rear-cam-superwide-capability", 188, 4 },
++	{ "auto-low-light-video", 192, 4 },
++	{ "front-burst", 196, 4 },
++	{ "camera-ui-version", 200, 4 },
++	{ "auto-focus", 204, 4 },
++	{ "aggregate-camera", 208, 4 },
++	{ "post-effects", 212, 4 },
++	{ "front-low-light-photo", 216, 4 },
++	{ "front-variable-frame-rate", 220, 4 },
++	{ "jasper-camera", 224, 4 },
++	{ "front-max-video-fps-1080p", 228, 4 },
++	{ "front-hdr", 232, 4 },
++	{ "video-cap", 236, 4 },
++	{ "deferred-processing", 240, 4 },
++	{ "rear-cam-telephoto-capability", 244, 4 },
++	{ "front-stage-light-portrait", 248, 0 },
++	{ "rear-low-light-photo", 248, 4 },
++};
++static const unsigned char v54_identity_camera_data[] = {
++	0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
++	0x58, 0x02, 0x00, 0x00, 0x3c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x78, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
++	0x3c, 0x00, 0x00, 0x00, 0xf0, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x58, 0x02, 0x00, 0x00,
++	0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
++	0x01, 0x00, 0x00, 0x00, 0x3c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
++	0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
++	0xf0, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x78, 0x00, 0x00, 0x00,
++	0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x78, 0x00, 0x00, 0x00,
++	0xb0, 0x04, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3c, 0x00, 0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
++	0xd0, 0x07, 0x00, 0x00, 0x78, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
++	0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
++	0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
++	0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
++};
++
++/* 1 properties */
++static const struct identity_prop v54_identity_buttons[] = {
++	{ "home-button-type", 0, 4 },
++};
++static const unsigned char v54_identity_buttons_data[] = {
++	0x02, 0x00, 0x00, 0x00,
++};
++
++/* 1 properties */
++static const struct identity_prop v54_identity_audio[] = {
++	{ "acoustic-id", 0, 4 },
++};
++static const unsigned char v54_identity_audio_data[] = {
++	0x56, 0x1f, 0x00, 0x00,
++};
++
+diff --git a/xnuloader/loader.c b/xnuloader/loader.c
+index c77ed5d..1cadc01 100644
+--- a/xnuloader/loader.c
++++ b/xnuloader/loader.c
+@@ -22,6 +22,9 @@
+  */
+ #include "efi.h"
+ #include "identity.h"         /* who iOS shall think we are: from the iPhone's own device tree (mkidentity.py) */
++#ifdef SONGYUAN_PORT
++#include "identity_v54.h"
++#endif
+ #include "identity_v57.h"     /* ... or the iPhone 17 (iPhone18,3) for iOS 26: mkidentity.py --prefix v57_ */
+ 
+ #include "loader_01_base_log_dt.inc"
+diff --git a/xnuloader/loader_01_base_log_dt.inc b/xnuloader/loader_01_base_log_dt.inc
+index 985127a..093e792 100644
+--- a/xnuloader/loader_01_base_log_dt.inc
++++ b/xnuloader/loader_01_base_log_dt.inc
+@@ -1,7 +1,11 @@
+ /* ------------------------------------------------------------------------ */
+ /* Fixed conventions shared with the boot shim, the packer and the kernel   */
+ 
++#if defined(SONGYUAN_STAGE1) || defined(SONGYUAN_PORT)
++#define PAYLOAD_BASE        0xC7800000ULL
++#else
+ #define PAYLOAD_BASE        0xF0000000ULL
++#endif
+ #define PAYLOAD_MAGIC       0x50554E58u /* "XNUP" */
+ 
+ struct payload_header { uint32_t magic; uint32_t size; };
+@@ -38,7 +42,7 @@ struct payload_entry { char name[16]; uint32_t size; uint32_t reserved; };
+  */
+ #define PAYLOAD_RESERVE_SIZE 0x03800000ULL        /* R: [PAYLOAD_BASE, PAYLOAD_BASE + R) stays reserved in the UEFI memory map */
+ #define PAYLOAD_CONTAINER_MAX 0x03700000ULL       /* C: largest downloaded or parsed container, header included */
+-#define PANIC_LOG_BASE      0xF3700000ULL         /* inside the reservation, right after the container bound; up to PAYLOAD_BASE + PAYLOAD_RESERVE_SIZE the RAM stays reserved */
++#define PANIC_LOG_BASE      (PAYLOAD_BASE + PAYLOAD_CONTAINER_MAX)         /* inside the reservation, right after the container bound; up to PAYLOAD_BASE + PAYLOAD_RESERVE_SIZE the RAM stays reserved */
+ 
+ /* ------------------------------------------------------------------------ */
+ /* XNU structures (pexpert/pexpert/arm64/boot.h, mach-o/loader.h)           */
+@@ -508,6 +512,9 @@ write_logs(const char *klog, uint64_t klog_len)
+ 	efi_block_io *bio;
+ 
+ 	compose_logs(klog, klog_len);
++#if defined(SONGYUAN_STAGE1) || defined(SONGYUAN_PORT)
++	return; /* staged USB text only; no partition discovery or writes */
++#endif
+ 	/* while memory and devices are held, or after a firmware fault, not even the firmware's
+ 	 * partition query runs (find_log_partition walks BootServices); the staged text is what
+ 	 * "upload" fetches. The active watch loop is the only exception, and the exception
+@@ -851,6 +858,11 @@ static const struct identity {
+ 	uint32_t chip_id, board_id;
+ 	struct identity_table root, product, haptics, camera, buttons, audio;
+ } identities[] = {
++#ifdef SONGYUAN_PORT
++    { "v54", "t8150", 0x8150, 0x0e, IDENTITY_TABLE(v54_identity_root), IDENTITY_TABLE(v54_identity_product),
++      IDENTITY_TABLE(v54_identity_haptics), IDENTITY_TABLE(v54_identity_camera), IDENTITY_TABLE(v54_identity_buttons),
++      IDENTITY_TABLE(v54_identity_audio) },
++#endif
+ 	{ "d22", "t8015", 0x8015, 0x06, IDENTITY_TABLE(identity_root), IDENTITY_TABLE(identity_product),
+ 	  IDENTITY_TABLE(identity_haptics), IDENTITY_TABLE(identity_camera), { NULL, 0, NULL }, { NULL, 0, NULL } },
+ 	{ "v57", "t8150", 0x8150, 0x08, IDENTITY_TABLE(v57_identity_root), IDENTITY_TABLE(v57_identity_product),
+diff --git a/xnuloader/loader_03_ufs_block_watch.inc b/xnuloader/loader_03_ufs_block_watch.inc
+index d68a82d..2623482 100644
+--- a/xnuloader/loader_03_ufs_block_watch.inc
++++ b/xnuloader/loader_03_ufs_block_watch.inc
+@@ -111,6 +111,51 @@ static struct loader_block block_shared __attribute__((aligned(0x2000)));
+ static void block_io2_probe(efi_handle h, efi_block_io *bio);
+ static int block_probe_requested;       /* ufs_probe=1: block_io2_probe() at block_start() */
+ static efi_block_io *block_bios[BLOCK_MAX_PARTS];
++static uint8_t block_window[BLOCK_MAX_PARTS];
++static uint64_t block_window_offset[BLOCK_MAX_PARTS];
++static uint8_t root_bounce[65536] __attribute__((aligned(8192)));
++#include "shngroot.h"
++
++static efi_status root_read(efi_block_io *bio,uint64_t off,uint64_t len,uint8_t *out)
++{
++    uint64_t bs=bio->media->block_size;
++    while(len) {
++        uint64_t skip=off%bs,take=sizeof(root_bounce)-skip;
++        if(take>len) take=len;
++        uint64_t n=(skip+take+bs-1)/bs*bs;
++        efi_status status=bio->read_blocks(bio,bio->media->media_id,off/bs,n,root_bounce);
++        if(EFI_ERROR(status)) return status;
++        flush_dcache((uint64_t)(uintptr_t)root_bounce,(uint64_t)(uintptr_t)root_bounce+n);
++        memcpy(out,root_bounce+skip,take);out+=take;off+=take;len-=take;
++    }
++    return 0;
++}
++
++static void root_windows(void)
++{
++    static uint8_t manifest[4096] __attribute__((aligned(4096)));
++    struct sr_window w[2];efi_block_io *bio=find_partition_named((const char16 *)L"unixnu",7);
++    if(!bio) { print("songyuan: unixnu not found\n");return; }
++    uint64_t bs=bio->media->block_size;
++    if(!bs || bs>4096 || (bs&(bs-1)) || bio->media->last_block==~0ULL ||
++       bio->media->last_block+1>~0ULL/bs || (bio->media->last_block+1)*bs!=34359738368ULL ||
++       block_shared.parts>BLOCK_MAX_PARTS-2) return;
++    if(EFI_ERROR(root_read(bio,0,4096,manifest)) || !sr_parse(manifest,(bio->media->last_block+1)*bs,w)) {
++        print("songyuan: invalid SHNGROOT v2; root windows not published\n");return;
++    }
++    for(unsigned i=0;i<2;i++)
++        if(EFI_ERROR(root_read(bio,w[i].offset,4096,manifest)) || memcmp(manifest+32,"NXSB",4)) {
++            print("songyuan: root window has no APFS NXSB\n");return;
++        }
++    for(unsigned i=0;i<2;i++) {
++        unsigned n=block_shared.parts++;struct loader_block_part *bp=&block_shared.part[n];
++        memset(bp,0,sizeof(*bp));memcpy(bp->name,i?"root_systemos":"root_os",i?14:8);
++        bp->block_size=512;bp->blocks=w[i].size/512;bp->unit=0xffff;bp->lun=0xff;
++        block_bios[n]=bio;block_window[n]=1;block_window_offset[n]=w[i].offset;
++        print("songyuan: %s read-only offset %d bytes %d\n",bp->name,w[i].offset,w[i].size);
++    }
++}
++
+ static int block_enabled;
+ static int block_darwin_var_part = -1;  /* darwin_var's index in the table; -1: not listed this run */
+ static int block_darwin_nvram_part = -1;        /* darwin_nvram's, the same way */
+@@ -407,6 +452,7 @@ block_start(void)
+ 	uint64_t nunits = 0;
+ 
+ 	memset(&block_shared, 0, sizeof(block_shared));
++	memset(block_window,0,sizeof(block_window));
+ 	block_tables();
+ 	/* the logical units: the block devices that are not partitions of another */
+ 	if (!EFI_ERROR(BS->locate_handle_buffer(ByProtocol, &blk_guid, NULL, &count, &handles))) {
+@@ -432,7 +478,7 @@ block_start(void)
+ 	}
+ 	block_darwin_var_part = -1;
+ 	block_darwin_nvram_part = -1;
+-	for (uint64_t i = 0; i < count && block_shared.parts + nunits < BLOCK_MAX_PARTS; i++) {
++	for (uint64_t i = 0; i < count && block_shared.parts + nunits + 3 < BLOCK_MAX_PARTS; i++) {
+ 		struct loader_block_part *bp = &block_shared.part[block_shared.parts];
+ 		efi_partition_info *info;
+ 		efi_block_io *bio;
+@@ -491,6 +537,10 @@ block_start(void)
+ 		bp->flags = BLOCK_PART_UNIT;
+ 		block_bios[block_shared.parts++] = units[u].bio;
+ 	}
++	root_windows();
++#ifdef SONGYUAN_PORT
++	block_darwin_var_part = block_darwin_nvram_part = -1;
++#endif
+ 	/* the kernel's own transfer list: this loader's area, if the controller is as UEFI keeps it */
+ 	if (hc_requested && hc_known && hc_list_is_uefis() && hc_rd(HC_UTRLDBR) == 0 &&
+ 	    hc_rd(HC_UTMRLDBR) == 0 && (hc_rd(HC_HCE) & 1)) {
+@@ -639,7 +689,7 @@ block_poll(void)
+ 			s = 0x800000000000000FULL;      /* EFI_ACCESS_DENIED */
+ 			bytes = 0;
+ 		} else if (op == BLOCK_OP_WRITE) {
+-			if (bio == NULL || ((block_darwin_var_part < 0 || part != (uint32_t)block_darwin_var_part) &&
++			if (1 /* songyuan: all media read-only */ || bio == NULL || ((block_darwin_var_part < 0 || part != (uint32_t)block_darwin_var_part) &&
+ 			    (block_darwin_nvram_part < 0 || part != (uint32_t)block_darwin_nvram_part))) {
+ 				if (block_writes_refused++ < 8) {
+ 					print("ufs: a write of %d blocks from %d of %s: REFUSED\n", count, lba,
+@@ -677,7 +727,8 @@ block_poll(void)
+ 				}
+ 			}
+ 		} else if (op == BLOCK_OP_READ) {
+-			s = bio->read_blocks(bio, bio->media->media_id, lba, bytes, block_buffer);
++			s = block_window[part] ? root_read(bio,block_window_offset[part]+lba*512,bytes,block_buffer) :
++                bio->read_blocks(bio,bio->media->media_id,lba,bytes,block_buffer);
+ 			/* what the controller wrote is in memory; drop whatever this core held of the buffer */
+ 			flush_dcache((uint64_t)(uintptr_t)block_buffer, (uint64_t)(uintptr_t)block_buffer + bytes);
+ 		} else {
+diff --git a/xnuloader/loader_04_fault_payload_nvram.inc b/xnuloader/loader_04_fault_payload_nvram.inc
+index aed2f8a..c55007f 100644
+--- a/xnuloader/loader_04_fault_payload_nvram.inc
++++ b/xnuloader/loader_04_fault_payload_nvram.inc
+@@ -48,6 +48,13 @@ smc_call(uint64_t id, uint64_t a1, uint64_t a2, uint64_t *r1, uint64_t *r2)
+ static void
+ wdt_pet(void)
+ {
++#ifdef SONGYUAN_STAGE1
++    if(wdt_armed && !firmware_fault &&
++       READ_SYSREG(CNTVCT_EL0)-host_last_cmd < 120*READ_SYSREG(CNTFRQ_EL0))
++        smc_call(VIRT_WDT_PET,0,0,NULL,NULL);
++    return;
++#endif
++
+ 	if (running_live != NULL) {
+ 		host_last_cmd = READ_SYSREG(CNTVCT_EL0);
+ 	}
+@@ -75,7 +82,7 @@ wdt_arm(void)
+ {
+ 	uint64_t ctl = 0, since = 0;
+ 
+-	if (PLAT != &platform_annibale) {
++	if (PLAT != &platform_annibale && PLAT != &platform_songyuan) {
+ 		return; /* SMC is not routed anywhere useful on QEMU virt */
+ 	}
+ 	uint64_t st = smc_call(VIRT_WDT_STATUS, 0, 0, &ctl, &since);
+diff --git a/xnuloader/loader_05_layout_run_kernel.inc b/xnuloader/loader_05_layout_run_kernel.inc
+index f9183b4..7496673 100644
+--- a/xnuloader/loader_05_layout_run_kernel.inc
++++ b/xnuloader/loader_05_layout_run_kernel.inc
+@@ -541,7 +541,7 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
+ 		low_dma = at;
+ 		print("low DMA memory %x size %x\n", low_dma, LOW_DMA_SIZE);
+ 	}
+-	if (ufs_requested >= 2 && !hc_init()) {
++	if (ufs_requested >= 2 && !skip_ufs_arbitration && !hc_init()) {
+ 		kernel_resources_held = 1;
+ 		print("ufs: UEFI transfer list unconfirmed; reset before starting another payload\n");
+ 		set_result("returned-held", 0, 0);
+diff --git a/xnuloader/loader_06_usb_entry.inc b/xnuloader/loader_06_usb_entry.inc
+index c97ea77..a4f69e4 100644
+--- a/xnuloader/loader_06_usb_entry.inc
++++ b/xnuloader/loader_06_usb_entry.inc
+@@ -656,6 +656,26 @@ static void
+ fb_command(char *cmd)
+ {
+ 	int live = running_live != NULL;
++#ifdef SONGYUAN_PORT
++    if (str_eq(cmd,"getvar:platform")) { fb_reply("OKAY","songyuan");return; }
++    if (str_eq(cmd,"getvar:songyuan-stage")) { fb_reply("OKAY",live?"runtime":"runtime-ready");return; }
++    if (str_eq(cmd,"reboot") && !live) { fb_reply("OKAY","");psci_reset_attempt();firmware_fault=1;return; }
++    if (!(starts_with(cmd,"getvar:") || starts_with(cmd,"download:") || str_eq(cmd,"upload") ||
++          str_eq(cmd,"oem run") || str_eq(cmd,"oem log") || str_eq(cmd,"oem screenshot") ||
++          str_eq(cmd,"oem stop") || starts_with(cmd,"oem sh "))) {
++        fb_reply("FAIL","songyuan runtime: command not permitted");return;
++    }
++#endif
++#ifdef SONGYUAN_STAGE1
++    if(str_eq(cmd,"reboot")) { fb_reply("OKAY", "");int64_t status=psci_reset_attempt();firmware_fault=1;set_result("reset-failed",(uint64_t)status,0);return; }
++    if(str_eq(cmd,"getvar:platform")) { fb_reply("OKAY", "songyuan");return; }
++    if(str_eq(cmd,"getvar:songyuan-stage")) { fb_reply("OKAY", "usb-readonly-1");return; }
++    if(!(starts_with(cmd,"getvar:") || str_eq(cmd,"upload") ||
++         str_eq(cmd,"oem log") || str_eq(cmd,"oem screenshot"))) {
++        fb_reply("FAIL","songyuan stage1: read-only USB commands only");return;
++    }
++#endif
++
+ 
+ 	host_last_cmd = READ_SYSREG(CNTVCT_EL0);
+ 	menu_host_command(cmd);
+@@ -1128,7 +1148,8 @@ efi_main(efi_handle image, efi_system_table *st)
+ 		SCREEN.height = GOP->mode->info->height;
+ 		SCREEN.stride = GOP->mode->info->pixels_per_scanline * 4;
+ 		for (unsigned i = 0; i < sizeof(platforms) / sizeof(platforms[0]); i++)
+-			if (platforms[i]->fb_base == SCREEN.base)
++			if (platforms[i]->fb_base == SCREEN.base &&
++                (platforms[i]->fb_height == 0 || platforms[i]->fb_height == SCREEN.height))
+ 				PLAT = platforms[i];
+ #ifdef DIRECT_PHONE_PLAT
+ 		/* built for one phone: a framebuffer none of the known ones matches is ours */
+@@ -1141,6 +1162,27 @@ efi_main(efi_handle image, efi_system_table *st)
+ 		print("display %d x %d at %x\n", (uint64_t)SCREEN.width, (uint64_t)SCREEN.height, SCREEN.base);
+ 	}
+ 	print("platform %s\n", PLAT->name);
++#ifdef SONGYUAN_STAGE1
++    if(PLAT != &platform_songyuan) {
++        print("songyuan: GOP identity mismatch; stage1 stopped\n");
++        ST->rt->reset_system(0,0,0,NULL);return 0;
++    }
++    print("songyuan stage1: read-only USB; no storage, slot menu, kernel or MMIO drivers\n");
++    set_result("idle",0,0);
++    wdt_arm();
++    if(usb_start()) { flush_log();for(;;) { wdt_pet();usb_poll_command(); } }
++    ST->rt->reset_system(0,0,0,NULL);return 0;
++#endif
++
++#ifdef SONGYUAN_PORT
++    if (PLAT != &platform_songyuan) { psci_reset_attempt(); return 0; }
++    skip_ufs_arbitration = 1; /* no K90 controller MMIO or native handoff */
++    install_exception_hook(); wdt_arm(); screen_quiet = 1;
++    print("songyuan runtime: RAM payload, read-only storage, no slot maintenance\n");
++    set_result("idle",0,0);
++    if (usb_start()) { flush_log(); for (;;) { wdt_pet(); usb_poll_command(); } }
++    psci_reset_attempt(); return 0;
++#endif
+ 	skip_ufs_arbitration = (PLAT == &platform_annibale); /* Native UFS driver owns controller setup on K90. */
+ 	install_exception_hook();
+ 	wdt_arm();
+diff --git a/xnuloader/loader_06a_screen_ui.inc b/xnuloader/loader_06a_screen_ui.inc
+index a1a65cc..c5c559f 100644
+--- a/xnuloader/loader_06a_screen_ui.inc
++++ b/xnuloader/loader_06a_screen_ui.inc
+@@ -262,7 +262,7 @@ ui_progress(uint64_t done, uint64_t total)
+ static void
+ ui_flush_splash_fb(void)
+ {
+-	if (skip_ufs_arbitration && SCREEN.base == 0xfc800000ULL) {
++	if (PLAT == &platform_annibale && skip_ufs_arbitration && SCREEN.base == 0xfc800000ULL) {
+ 		uint64_t bytes = (uint64_t)SCREEN.height * SCREEN.stride;
+ 		clean_dcache(SCREEN.base, SCREEN.base + bytes);
+ 		memcpy((void *)(uintptr_t)0xfd400000ULL, (const void *)(uintptr_t)SCREEN.base, bytes);
+diff --git a/xnuloader/mkpayload.py b/xnuloader/mkpayload.py
+index a9ef04f..df83db8 100755
+--- a/xnuloader/mkpayload.py
++++ b/xnuloader/mkpayload.py
+@@ -46,7 +46,7 @@ ap.add_argument('--cmdline', default='')
+ ap.add_argument('--wifi-mac-file', type=Path, help='local factory address for the wifi_mac boot argument')
+ ap.add_argument('--physbase', default='', help='hex: force XNU physical base (testing)')
+ ap.add_argument('--memsize', default='', help="hex: the largest memory window, for a kernel whose bootstrap page tables cover it (default 6 GB)")
+-ap.add_argument('--identity', default='', choices=('', 'd22', 'v57'),
++ap.add_argument('--identity', default='', choices=('', 'd22', 'v57', 'v54'),
+                 help='the iPhone the device tree names: d22 (iPhone X, the default, iOS 16.5) or v57 (iPhone 17, iOS 26)')
+ ap.add_argument('--usb', action='store_true', help='make the loader stay resident and take commands over USB')
+ ap.add_argument('--rdres', default='', help='hex size of a root image already placed at the resident address (QEMU)')
+diff --git a/xnuloader/platform_private.h b/xnuloader/platform_private.h
+index 797b3b8..d215951 100644
+--- a/xnuloader/platform_private.h
++++ b/xnuloader/platform_private.h
+@@ -14,6 +14,7 @@ struct platform {
+ 	uint32_t core_mpidr[8];          /* CPU node reg values, indexed by physical core number. */
+ 	uint32_t timeout_scale;          /* a kernel on several cores gets this much longer to wait for a lock, 0: as it is */
+ 	uint32_t small_cores;            /* a bit for each of the slower cores, by number: "small-core" in the device tree */
++	uint32_t fb_height;             /* shared GOP base requires a panel-height match */
+ 	uint64_t fb_base;                /* the framebuffer the firmware reports (GOP): it tells this device apart */
+ };
+ 
+@@ -53,6 +54,16 @@ static const struct platform platform_annibale = {
+ 	.fb_base = 0xFC800000,
+ };
+ 
++/* songyuan: stock Canoe DT and previously verified GOP geometry. */
++static const struct platform platform_songyuan = {
++ .name="songyuan", .io_base=0x00400000, .io_size=0x3fc00000,
++ .gic_dist=0x17000000, .gic_redist=0x17080000,
++ .gic_redist_size=0x200000, .gic_redist_stride=0x40000,
++ .uart=0, .log_other_cpu=0, .cores=8,
++ .core_mpidr={0,0x100,0x200,0x300,0x400,0x500,0x10000,0x10100},
++ .small_cores=0x3f, .fb_base=0xfc800000, .fb_height=2608,
++};
++
+ /*
+  * The devices the loader knows, told apart by the framebuffer base their UEFI reports. A port to another
+  * device adds its description here (common/new-device.sh writes a starting point, docs/PORTING.md says
+@@ -60,6 +71,7 @@ static const struct platform platform_annibale = {
+  */
+ static const struct platform *const platforms[] = {
+ 	&platform_annibale,
++	&platform_songyuan,
+ };
+ 
+ static int
+diff --git a/xnuloader/shngroot.h b/xnuloader/shngroot.h
+new file mode 100644
+index 0000000..9f3e639
+--- /dev/null
++++ b/xnuloader/shngroot.h
+@@ -0,0 +1,67 @@
++/* SHNGROOT v2 read-only window validation. SHA-256 follows FIPS 180-4. */
++#ifndef HAKIOS_SHNGROOT_H
++#define HAKIOS_SHNGROOT_H
++#include <stdint.h>
++#include <stddef.h>
++static uint32_t sr_rotr(uint32_t x, unsigned n) { return (x >> n) | (x << (32-n)); }
++static void sr_sha256(const uint8_t *p, size_t len, uint8_t out[32]) {
++ static const uint32_t k[64] = {
++	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b,
++	0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
++	0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7,
++	0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
++	0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152,
++	0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
++	0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
++	0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
++	0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
++	0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08,
++	0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f,
++	0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
++	0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
++};
++ uint32_t s[8]={0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
++ size_t blocks=(len+9+63)/64;
++ for(size_t b=0;b<blocks;b++) {
++  uint32_t w[64]; uint8_t buf[64];
++  for(unsigned j=0;j<64;j++) { size_t pos=b*64+j; buf[j]=pos<len?p[pos]:pos==len?0x80:0;
++   if(pos>=blocks*64-8) buf[j]=(uint8_t)(((uint64_t)len*8) >> ((blocks*64-1-pos)*8)); }
++  for(unsigned j=0;j<16;j++) w[j]=((uint32_t)buf[j*4]<<24)|((uint32_t)buf[j*4+1]<<16)|((uint32_t)buf[j*4+2]<<8)|buf[j*4+3];
++  for(unsigned j=16;j<64;j++) w[j]=w[j-16]+(sr_rotr(w[j-15],7)^sr_rotr(w[j-15],18)^(w[j-15]>>3))+w[j-7]+(sr_rotr(w[j-2],17)^sr_rotr(w[j-2],19)^(w[j-2]>>10));
++  uint32_t a=s[0],c=s[2],d=s[3],e=s[4],f=s[5],g=s[6],v=s[7],bb=s[1];
++  for(unsigned j=0;j<64;j++) { uint32_t t=v+(sr_rotr(e,6)^sr_rotr(e,11)^sr_rotr(e,25))+((e&f)^(~e&g))+k[j]+w[j]; uint32_t u=(sr_rotr(a,2)^sr_rotr(a,13)^sr_rotr(a,22))+((a&bb)^(a&c)^(bb&c)); v=g;g=f;f=e;e=d+t;d=c;c=bb;bb=a;a=t+u; }
++  s[0]+=a;s[1]+=bb;s[2]+=c;s[3]+=d;s[4]+=e;s[5]+=f;s[6]+=g;s[7]+=v;
++ }
++ for(unsigned j=0;j<32;j++) out[j]=(uint8_t)(s[j/4]>>(24-8*(j%4)));
++}
++static uint32_t sr_u32(const uint8_t *p) { return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
++static uint64_t sr_u64(const uint8_t *p) { return sr_u32(p)|((uint64_t)sr_u32(p+4)<<32); }
++struct sr_window { uint64_t offset, size; };
++/* Validate every entry before publishing either window. Objects stay private. */
++static int sr_parse(const uint8_t p[4096], uint64_t capacity, struct sr_window out[2]) {
++ uint8_t hash[32]; unsigned found=0; uint64_t offsets[8],sizes[8];
++ const char magic[8]={'S','H','N','G','R','O','O','T'};
++ for(unsigned i=0;i<8;i++) if(p[i]!=(uint8_t)magic[i]) return 0;
++ if(sr_u32(p+8)!=2 || sr_u32(p+12)!=4) return 0;
++ uint64_t total=sr_u64(p+16); if(total<1048576 || total>capacity) return 0;
++ sr_sha256(p,4064,hash); for(unsigned i=0;i<32;i++) if(hash[i]!=p[4064+i]) return 0;
++ for(unsigned i=0;i<sr_u32(p+12);i++) {
++  const uint8_t *e=p+24+128*i; unsigned end=0; while(end<32 && e[end]) end++;
++  if(end==0 || end==32) return 0;
++  for(unsigned j=0;j<i;j++) { const uint8_t *other=p+24+128*j; unsigned n=0; while(n<32 && e[n]==other[n] && e[n]) n++; if(n<32 && e[n]==other[n]) return 0; }
++  uint64_t off=sr_u64(e+32),size=sr_u64(e+40); uint32_t bs=sr_u32(e+48),flags=sr_u32(e+52);
++  if(off<1048576 || (off&1048575) || !size || off>total || size>total-off) return 0;
++  if(!((flags==1 && bs==512 && !(size&511)) || (flags==3 && bs==4096))) return 0;
++  for(unsigned j=0;j<i;j++) if(off<offsets[j]+sizes[j] && offsets[j]<off+size) return 0;
++  offsets[i]=off;sizes[i]=size;
++  int n=(end==2 && e[0]=='O' && e[1]=='S')?0:(end==8 && e[0]=='S' && e[1]=='y' && e[2]=='s' && e[3]=='t' && e[4]=='e' && e[5]=='m' && e[6]=='O' && e[7]=='S')?1:-1;
++  if(n<0) {
++   const char *name=end==8?"OS.vroot":end==14?"SystemOS.vroot":NULL;
++   if(!name || flags!=3) return 0;
++   for(unsigned j=0;j<=end;j++) if(e[j]!=(uint8_t)name[j]) return 0;
++  }
++  if(n>=0) { if(size<4096 || flags!=1 || (found&(1u<<n))) return 0;out[n].offset=off;out[n].size=size;found|=1u<<n; }
++ }
++ return found==3;
++}
++#endif

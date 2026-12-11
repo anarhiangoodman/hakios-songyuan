@@ -1,0 +1,69 @@
+# 新基线运行态候选构建
+
+## 1. 验证边界
+
+当前内核、loader、init、annsh、输入服务与两个 RAM APFS 卷已编译。新运行态尚未真机启动。设备在本轮启动预检时已不在 ADB/Fastboot 列表；预检失败发生在 reboot bootloader 之前，没有进行这轮 RAM 启动。此前 stage1 正常 PSCI 往返通过的结论保留，但不外推为新内核恢复通过。
+
+内核沿用上游 BCM2837 构建配置的通用 ARM64/非 Apple 平台入口，实际 MPIDR、GIC、显示和 I/O 参数由 songyuan loader 的 DeviceTree 提供。ARM64 内核启用上游 arm64e 用户态支持；不能把产物称为原生 arm64e 内核构建。
+
+## 2. 准备固定源码
+
+```sh
+python3 tools/prepare-runtime.py --out local/builds/runtime-new
+cd local/builds/runtime-new/hackios-xnu-kernel
+bash xnu26/apply.sh
+bash xnu26/deps-macos.sh --stage1
+NO_WIFI=1 bash xnu26/build-macos.sh MAKEJOBS=--jobs=8 exporthdrs installhdrs
+bash xnu26/deps-macos.sh --stage2
+NO_WIFI=1 KERNEL_BUILD_DATE='Sat Dec 12 00:00:00 CST 2026' \
+  KERNEL_BUILD_OBJROOT='songyuan-k90-port/DEVELOPMENT_ARM64_BCM2837' \
+  KERNEL_UUID=dda281ba-4ab8-427e-8303-22b1bf5d0e45 \
+  bash xnu26/build-macos.sh MAKEJOBS=--jobs=8
+```
+
+需要 Xcode iPhoneOS SDK、系统 make、clang，以及 loader 使用的 lld-link。工具不会修改固定子模块；XNU 的 Apple 标签提交由 apply.sh 检查。上游库按原版脚本准备，songyuan 的变化全部在补丁层。runtime.series 是独立的完整候选补丁，**不要先应用 stage1 的 series 再叠加 runtime.series**。
+
+## 3. 匹配现有系统卷身份
+
+现有本地系统资源为 iPhone18,2 / 23G90，使用 V54；K90 默认的 iPhone18,3 / V57 与它不匹配。候选增加独立 V54 身份，芯片 ID 0x8150、板 ID 0x0e 来自匹配 IPSW 的 BuildManifest。身份只决定 iOS 资源选择，不作为手机硬件驱动地址，也不表示 Apple 激活、SEP 或基带能力可用。
+
+```sh
+python3 tools/build-identity.py --ipsw /path/to/iPhone18,2_26.6.2_23G90_Restore.ipsw \
+  --kernel local/builds/runtime-new/hackios-xnu-kernel --report local/identity-v54
+cd local/builds/runtime-new/hackios-xnu-kernel
+EXTRA_CFLAGS=-DSONGYUAN_PORT LOADER_VERSION=songyuan-runtime bash xnuloader/build.sh
+```
+
+生成器只读取 IPSW 清单与小型 DeviceTree 组件，使用 macOS libcompression 解压。原始 DeviceTree、IPSW 和根卷不提交。匹配组件 SHA-256 为 `89d10bf2ea98a0e0b68ea585c8e4d10898fd09aa2f2568dcb6d97b8935c0e6d3`；生成头文件 SHA-256 为 `4b9e7b7089fadb3206a57e712d8005dc67f9519c61eef3c471e07dd81b56fbf3`。
+
+## 4. RAM 启动卷与用户态
+
+回到仓库根目录。OS_ROOT 必须是从同版原厂 OS 提取的资源目录，不能指向手机个人 Data。系统镜像本身继续使用已有 unixnu，不重新制作或写入。
+
+```sh
+python3 tools/build-stage0.py \
+  --userland local/builds/runtime-new/hackios-xnu-userland \
+  --kernel local/builds/runtime-new/hackios-xnu-kernel \
+  --os-root /path/to/stock-os-root --out local/builds/stage0-new
+python3 tools/build-runtime-payload.py \
+  --source local/builds/runtime-new/hackios-xnu-kernel \
+  --kernel local/builds/runtime-new/hackios-xnu-kernel/xnu-src/xnu-12377.121.6/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837 \
+  --stage0 local/builds/stage0-new --budget 180 --out local/images/root-new.bin
+python3 tools/pack-loader.py --reference local/inputs/verified-songyuan-loader.img \
+  --loader local/builds/runtime-new/hackios-xnu-kernel/xnuloader/loader.efi \
+  --stage runtime-ready --output local/images/runtime-new.img
+```
+
+boot.apfs 是 md0，运行 stage0；helper.apfs 是 md1，挂载到 /annibale 后运行新基线 init。init 只读挂载 /dev/ufs_root_os，切根后将 /dev/ufs_root_systemos 挂载或 graft 到 /private/preboot/Cryptexes/OS，验证 arm64e 缓存并绑定兼容目录。bindfs 的来源检查只沿 backing vnode 核对卷，签名/UBC 状态继续使用打开的 vnode，没有跳过签名验证。
+
+Data 强制使用 ramfs，不探测、格式化或挂载持久化 Data。var.skel 从原厂 OS 模板生成；当前提取树没有原始 uid/gid 清单，脚本按 root/mobile 分配，其他系统服务的所有权仍待真机验证。这是用户态启动的已知限制。launchd 缓存、annsh 和输入服务置于 RAM 辅助卷；不包含 K90 固件、TrollStore 或 A830 Metal 插件，不宣称具备 GPU 合成能力。
+
+## 5. 限时上机与恢复
+
+```sh
+export ANDROID_SERIAL='你的 Android 序列号'
+python3 tools/cycle-runtime.py --image local/images/runtime-new.img \
+  --payload local/images/root-new.bin --report local/rounds/root-new --budget 180
+```
+
+首轮应先不传 --stage0，构建 40 秒 kernel-probe，再验证内核的返回链。运行工具核对镜像/载荷摘要与预算，启动前检查根卷，保存实时/最终日志，只有资源已释放才发送 PSCI 重启并验证 Android 与根卷预检。held、USB 超时或恢复失败会停止，不连续复位；一次往返成功也不等于 iOS 桌面成功。

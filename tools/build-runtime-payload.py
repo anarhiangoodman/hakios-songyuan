@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Package the SM8850 single-core candidate, with optional SHNGROOT/RAM-Data userland."""
+import argparse,hashlib,json,subprocess,time
+from pathlib import Path
+
+def sha(p):
+ h=hashlib.sha256()
+ with p.open('rb') as f:
+  for chunk in iter(lambda:f.read(1<<20),b''):h.update(chunk)
+ return h.hexdigest()
+def package(source,kernel,out,stage0,budget,epoch):
+ if not 10<=budget<=240:raise ValueError('budget must be 10..240 seconds')
+ files={'kernel':kernel}
+ cmd=f'bootcpu=7 cpus=1 ufs=2 ufs_native=0 loader_return_after={budget} -enable_kprintf_spam'
+ if stage0:
+  manifest=json.loads((stage0/'manifest.json').read_text())
+  if manifest['persistent_data'] or manifest['root_rewritten']:raise ValueError('requires RAM-only stage0')
+  for entry,name in [('rdimage','boot.apfs'),('ramdisk','helper.apfs')]:
+   p=stage0/name
+   if sha(p)!=manifest['artifacts'][name]['sha256']:raise ValueError('stage0 hash changed')
+   files[entry]=p
+  cmd+=' root_apfs=ufs_root_os launchd_unsecure_cache=1 songyuan_epoch='+str(epoch)
+ else:cmd+=' -v'
+ if any(p.stat().st_size>50<<20 for p in files.values()):raise ValueError('component exceeds bounded size')
+ out.parent.mkdir(parents=True,exist_ok=True)
+ subprocess.run(['python3',source/'xnuloader/mkpayload.py','-o',out,*[k+'='+str(v.resolve()) for k,v in files.items()],'--identity','v54','--exact-cmd',cmd,'--cmdline',cmd],check=True)
+ if out.stat().st_size>50<<20:raise ValueError('payload exceeds 50 MiB host budget')
+ report={'stage':'runtime-candidate','identity':'v54','sha256':sha(out),'bytes':out.stat().st_size,'budget_seconds':budget,'cmdline':cmd,'components':{k:{'bytes':v.stat().st_size,'sha256':sha(v)} for k,v in files.items()},'storage_writes_enabled':False,'hardware_tested':False}
+ out.with_suffix('.json').write_text(json.dumps(report,indent=2)+'\n');return report
+if __name__=='__main__':
+ p=argparse.ArgumentParser(description=__doc__)
+ for name in ['source','kernel','out']:p.add_argument('--'+name,type=Path,required=True)
+ p.add_argument('--stage0',type=Path);p.add_argument('--budget',type=int,default=180);p.add_argument('--epoch',type=int,default=int(time.time()))
+ a=p.parse_args();print(json.dumps(package(a.source.resolve(),a.kernel.resolve(),a.out.resolve(),a.stage0.resolve() if a.stage0 else None,a.budget,a.epoch),indent=2))

@@ -3,7 +3,8 @@
 import argparse, gzip, hashlib, json, struct, zlib
 from pathlib import Path
 
-def pack(reference, loader, output):
+def pack(reference, loader, output, stage="usb-readonly-1"):
+    if stage not in ("usb-readonly-1","runtime-ready"): raise ValueError("unsupported loader stage")
     if reference.stat().st_size>50<<20 or loader.stat().st_size>16<<20: raise ValueError('stage1 input exceeds bounded size')
     b=reference.read_bytes()
     if b[:8]!=b'ANDROID!' or struct.unpack_from('<I',b,40)[0]!=4: raise ValueError('requires Android boot header v4')
@@ -29,11 +30,12 @@ def pack(reference, loader, output):
     output.write_bytes(header+kernel+b'\0'*(-len(kernel)%4096)+tail)
     check=zlib.decompressobj(31).decompress(kernel)
     assert check[at:at+len(payload)]==payload
-    report={'stage':'usb-readonly-1','sha256':hashlib.sha256(output.read_bytes()).hexdigest(),'bytes':output.stat().st_size,
+    report={'stage':stage,'sha256':hashlib.sha256(output.read_bytes()).hexdigest(),'bytes':output.stat().st_size,
             'loader_sha256':hashlib.sha256(efi).hexdigest(),'firmware_sha256':hashlib.sha256(raw[176:at]).hexdigest(),
-            'kernel_boot_enabled':False,'storage_writes_enabled':False,'hardware_tested':False}
+            'kernel_boot_enabled':stage=='runtime-ready','storage_writes_enabled':False,'hardware_tested':False}
     output.with_suffix('.json').write_text(json.dumps(report,indent=2)+'\n');return report
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for key in ['reference','loader','output']:p.add_argument('--'+key,type=Path,required=True)
-    a=p.parse_args();print(json.dumps(pack(a.reference,a.loader,a.output),indent=2))
+    p.add_argument('--stage',choices=['usb-readonly-1','runtime-ready'],default='usb-readonly-1')
+    a=p.parse_args();print(json.dumps(pack(a.reference,a.loader,a.output,a.stage),indent=2))

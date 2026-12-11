@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Bounded Android → runtime loader → kernel → Android, with private evidence."""
+import sys,os,time,json,importlib.util
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from transport import Device
+spec=importlib.util.spec_from_file_location('cycle',Path(__file__).with_name('cycle-loader.py'));c=importlib.util.module_from_spec(spec);spec.loader.exec_module(c)
+spec=importlib.util.spec_from_file_location('root',Path(__file__).with_name('inspect-root.py'));r=importlib.util.module_from_spec(spec);spec.loader.exec_module(r)
+import argparse,hashlib
+p=argparse.ArgumentParser(description="One bounded RAM-only songyuan runtime candidate test")
+p.add_argument('--image',type=Path,required=True);p.add_argument('--payload',type=Path,required=True)
+p.add_argument('--report',type=Path,required=True);p.add_argument('--budget',type=int,default=180)
+a=p.parse_args()
+if not 1<=a.budget<=240:raise ValueError('budget must be 1..240 seconds')
+for artifact,stage in [(a.image,'runtime-ready'),(a.payload,'runtime-candidate')]:
+ m=json.loads(artifact.with_suffix('.json').read_text())
+ if artifact.stat().st_size>50<<20 or m['stage']!=stage or m.get('storage_writes_enabled') is not False:
+  raise ValueError('unexpected candidate stage or storage policy')
+ if stage=='runtime-candidate' and m['budget_seconds']!=a.budget:raise ValueError('host budget differs from kernel return timer')
+ if hashlib.sha256(artifact.read_bytes()).hexdigest()!=m['sha256']:raise ValueError('candidate hash changed')
+report=a.report;d=Device(report);result={'stage':'runtime-candidate','hardware_verified':False};reset=False
+try:
+ before=r.inspect(d);(report/'root-before.json').write_text(json.dumps(before,indent=2))
+ serial=os.environ['ANDROID_SERIAL'];d.adb('reboot','bootloader')
+ c.wait_for(lambda:serial+'\t' in d.run(['fastboot','devices']),60,'no Android Fastboot')
+ d.run(['fastboot','-s',serial,'boot',str(a.image.resolve())],timeout=40)
+ c.wait_for(lambda:'xnuloader\t' in d.run(['fastboot','devices']),60,'no RAM loader')
+ assert d.getvar('platform')=='songyuan' and d.getvar('songyuan-stage')=='runtime-ready'
+ d.fb('stage',str(a.payload.resolve()),timeout=40)
+ d.fb('oem','run');start=time.monotonic()
+ while time.monotonic()-start<a.budget+60:
+  time.sleep(3)
+  state=d.getvar('result');result['loader_result']=state
+  log=d.log();(report/'live.log').write_text(log)
+  if state!='running 0 0':break
+ else:raise RuntimeError('kernel did not return within fixed budget')
+ log=d.log();(report/'final.log').write_text(log)
+ if '-held' in state or not state.startswith(('returned ','checkpoint ','early-exception ')):
+  raise RuntimeError('kernel did not return with resources released: '+state)
+ result['kernel_log_present']='Darwin Kernel Version' in log
+ result['ios_started']=False # must be established from native launchd and desktop evidence separately
+ d.fb('reboot');reset=True
+ c.wait_for(lambda:'device' in d.adb('get-state'),90,'Android did not re-enumerate')
+ after=r.inspect(d);assert after==before
+ result['root_manifest_unchanged']=True;result['left']='android';result['transport_roundtrip_verified']=True
+except Exception as e:
+ result['error']=str(e)
+ # Do not issue a reset when a running/held kernel owns resources.
+ if not reset and '-held' not in result.get('loader_result','') and result.get('loader_result','').startswith(('returned ','checkpoint ','early-exception ','not-started','idle')):
+  try:
+   d.fb('reboot',timeout=10);reset=True
+   c.wait_for(lambda:'device' in d.adb('get-state'),90,'Android recovery timed out')
+   result['left']='android'
+  except Exception as err:result['recovery_error']=str(err)
+ raise
+finally:(report/'result.json').write_text(json.dumps(result,indent=2))
+print(json.dumps(result,indent=2))

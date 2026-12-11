@@ -45,5 +45,43 @@
   "default_stage": "loader-usb-readonly",
   "runtime_debug_transport": "fastboot-xnuloader-mailbox",
   "adb_scope": "Android preflight and reboot to bootloader",
-  "unattended": true
+  "unattended": true,
+  "peripherals": {
+    "storage": {
+      "native_ufs_hc": "0x01d84000",
+      "native_driver_enabled": false,
+      "root_windows": "compiled-not-hardware-tested"
+    },
+    "touch": {
+      "family": "FocalTech",
+      "historical_ic": "0x5883",
+      "spi_base": "0x01a80000",
+      "rpmh_drv2": "0x18920000",
+      "driver": "songyuan_touch",
+      "status": "compiled-candidate-dma-handback-unverified",
+      "enabled": false
+    },
+    "display": {
+      "mode": "inherited-GOP",
+      "k90_dpu_dsi_enabled": false,
+      "refresh_rate_verified": false
+    },
+    "gpu": {
+      "family": "Adreno 840v2",
+      "k90_a830_enabled": false,
+      "status": "not-ported"
+    },
+    "audio_radio_camera": {
+      "k90_initializers_enabled": false,
+      "status": "requires-songyuan-port"
+    }
+  },
+  "ios_resource_identity": {
+    "product": "iPhone18,2",
+    "build": "23G90",
+    "board": "v54ap",
+    "chip_id": "0x8150",
+    "board_id": "0x0e",
+    "purpose": "matching system resource selection; not physical hardware identity"
+  }
 }

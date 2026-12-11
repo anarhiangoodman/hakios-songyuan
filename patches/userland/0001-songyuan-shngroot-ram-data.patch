@@ -1,0 +1,227 @@
+diff --git a/tools/tests/test-flash-root.py b/tools/tests/test-flash-root.py
+index 0839de2..87a6aff 100755
+--- a/tools/tests/test-flash-root.py
++++ b/tools/tests/test-flash-root.py
+@@ -188,6 +188,21 @@ def main():
+         subprocess.run(compiler + ["-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
+                                    str(c_file), "-o", str(binary)], check=True)
+         subprocess.run([str(binary)], check=True)
++        port_header = HEADER.replace('if (scenario == THREE_CONTAINERS && strstr((char *)data, "ufs_darwin")) {',
++            'if (!strcmp((char *)data,"/dev/ufs_root_systemos")) { if(scenario==MISSING_CRYPTEX) { errno=EIO;return -1; } assert(flags==MNT_RDONLY);')
++        port_header = port_header.replace('    (void)p;\n    (void)f;\n    errno = ENOENT;',
++            '    (void)f;\n    if(strstr(p,"dyld_shared_cache_arm64e")) return 7;\n    errno = ENOENT;')
++        port_header += r"""
++static ssize_t cache_read(int fd,void *buf,size_t n) { assert(fd==7 && n==16);memset(buf,0,n);memcpy(buf,"dyld_v1",7);return n; }
++static int cache_close(int fd) { assert(fd==7);return 0; }
++#define read cache_read
++#define close cache_close
++"""
++        port_main = TEST_MAIN.replace('flash_root("ufs_darwin")','flash_root("ufs_root_os")').replace('assert(cryptexes == 2)','assert(cryptexes == 1)').replace('PASS: seven flash_root scenarios','PASS: seven songyuan SHNGROOT flash_root scenarios')
++        c_file.write_text('#define SONGYUAN_PORT 1\n'+port_header+source[start:end]+mounts[mount_start:mount_end]+port_main)
++        subprocess.run(compiler + ["-Wall", "-Wextra", "-Werror", "-Wno-unused-function",str(c_file),"-o",str(binary)],check=True)
++        subprocess.run([str(binary)],check=True)
++
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tools/tests/test-init-data-mount.py b/tools/tests/test-init-data-mount.py
+index 19b36b0..f6c185a 100644
+--- a/tools/tests/test-init-data-mount.py
++++ b/tools/tests/test-init-data-mount.py
+@@ -24,6 +24,7 @@ PRELUDE = r'''
+ #include <unistd.h>
+ #define RB_HALT 8
+ #define reboot fake_reboot
++static int var_on_flash;
+ static int mount_error, checks, failures, skeleton_reads, restores, processes, rc_runs, halts;
+ static int var_apfs, apfs_mounts, ramfs_mounts, raw_open, cam_vol_unlinks, mg_cache_unlinks;
+ static unsigned long long var_bytes = 104ULL << 30;
+@@ -117,6 +118,7 @@ static int fake_sysctlbyname(const char *name, void *old, size_t *oldlen, void *
+ #define _exit(...) unexpected()
+ '''
+ STUBS = r'''
++static void baseband_images(void) {}
+ static void show_system(void) {}
+ static void restore_var(void) { restores++; }
+ static void test_files(void) {}
+@@ -199,6 +201,22 @@ def main():
+                       + function(mounts, 'static int\nmount_writable(void)'))
+     startup = init[init.index('\tshow_system();'):]
+     source = PRELUDE + mount_function + STUBS + '\nstatic int startup(void) {\n' + startup + SCENARIOS
++    ram_scenarios = r"""
++int main(void) {
++    for(int fail=0;fail<=1;fail++) {
++        mount_error=fail?EIO:0;var_bytes=104ULL<<30;var_apfs=1;
++        checks=failures=skeleton_reads=restores=processes=rc_runs=halts=0;
++        apfs_mounts=ramfs_mounts=0;
++        int result=startup();
++        assert(halts==1 && !raw_open && !apfs_mounts && ramfs_mounts==1);
++        if(fail) assert(result==1 && !skeleton_reads && !restores && !rc_runs);
++        else assert(result==0 && skeleton_reads==1 && restores==1 && rc_runs==1);
++    }
++    puts("PASS: songyuan RAM Data success/failure; no persistent-device probe or mount");
++    return 0;
++}
++"""
++    ram_source = '#define SONGYUAN_PORT 1\n'+PRELUDE+mount_function+STUBS+'\nstatic int startup(void) {\n'+startup+ram_scenarios
+     compiler = shlex.split(os.environ.get('CC', 'clang'))
+     mutations = {
+         'mount failure falls through to seed': ('\tif (!ok) {\n\t\treturn 0;\n\t}', ''),
+@@ -208,14 +226,14 @@ def main():
+     }
+     with tempfile.TemporaryDirectory(prefix='init-data-mount-') as temporary:
+         cfile, binary = Path(temporary) / 'test.c', Path(temporary) / 'test'
+-        for name, replacement in [('production', None), *mutations.items()]:
+-            content = source
++        for name, replacement in [('production', None), *mutations.items(), ('songyuan RAM-only',None)]:
++            content = ram_source if name=="songyuan RAM-only" else source
+             if replacement:
+                 before, after = replacement
+                 assert content.count(before) == 1, name
+                 content = content.replace(before, after)
+             cfile.write_text(content)
+-            subprocess.run(compiler + ['-Wall', '-Wextra', '-Werror', '-Wno-unused-variable',
++            subprocess.run(compiler + ['-Wall', '-Wextra', '-Werror', '-Wno-unused-variable','-Wno-unused-function',
+                                        str(cfile), '-o', str(binary)], check=True)
+             result = subprocess.run([str(binary)], capture_output=True, text=True)
+             if replacement:
+diff --git a/userland/libmini/mini.c b/userland/libmini/mini.c
+index 7d2b326..658bd87 100644
+--- a/userland/libmini/mini.c
++++ b/userland/libmini/mini.c
+@@ -596,3 +596,5 @@ puts(const char *s)
+ {
+ 	return printf("%s\n", s);
+ }
++
++int settimeofday(const struct timeval *tv,const void *tz) { return (int)SC(SYS_settimeofday,tv,tz,0,0,0,0); }
+diff --git a/userland/libmini/mini.h b/userland/libmini/mini.h
+index 02d35b6..c95b1bd 100644
+--- a/userland/libmini/mini.h
++++ b/userland/libmini/mini.h
+@@ -23,7 +23,7 @@ enum {
+ 	SYS_unlink = 10, SYS_chdir = 12, SYS_chmod = 15, SYS_chown = 16, SYS_getpid = 20, SYS_getuid = 24,
+ 	SYS_chflags = 34, SYS_kill = 37, SYS_getppid = 39, SYS_dup = 41, SYS_ioctl = 54, SYS_reboot = 55,
+ 	SYS_symlink = 57, SYS_readlink = 58, SYS_execve = 59, SYS_msync = 65, SYS_munmap = 73, SYS_dup2 = 90,
+-	SYS_select = 93, SYS_fsync = 95, SYS_setpriority = 96, SYS_socket = 97, SYS_bind = 104, SYS_gettimeofday = 116,
++	SYS_select = 93, SYS_fsync = 95, SYS_setpriority = 96, SYS_socket = 97, SYS_bind = 104, SYS_gettimeofday = 116, SYS_settimeofday = 122,
+ 	SYS_rename = 128, SYS_mkdir = 136, SYS_rmdir = 137, SYS_utimes = 138, SYS_pread = 153, SYS_pwrite = 154,
+ 	SYS_mount = 167, SYS_mmap = 197, SYS_lseek = 199, SYS_ftruncate = 201, SYS_getxattr = 234,
+ 	SYS_setxattr = 236, SYS_listxattr = 240, SYS_fsctl = 242, SYS_sysctlbyname = 274, SYS_stat64 = 338, SYS_fstat64 = 339,
+@@ -152,6 +152,7 @@ ssize_t getdirentries(int fd, void *buf, size_t size, off_t *position);
+ void   *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset);
+ int     munmap(void *addr, size_t length);
+ int     gettimeofday(struct timeval *tv, void *tz);
++int     settimeofday(const struct timeval *tv, const void *tz);
+ int     usleep(unsigned microseconds);
+ int     sysctlbyname(const char *name, void *oldp, size_t *oldlenp, const void *newp, size_t newlen);
+ int     reboot(int howto);
+diff --git a/userland/src/boot/init.c b/userland/src/boot/init.c
+index 8181049..fbce31b 100644
+--- a/userland/src/boot/init.c
++++ b/userland/src/boot/init.c
+@@ -1000,6 +1000,11 @@ main(int argc, char **argv, char **envp)
+ 		return 0;
+ 	}
+ 
++#ifdef SONGYUAN_PORT
++    { const char *epoch=boot_arg("songyuan_epoch");
++      if(epoch) { struct timeval tv={.tv_sec=(long)parse_number(epoch,10),.tv_usec=0};settimeofday(&tv,NULL); }
++    }
++#endif
+ 	printf("\n=== init: process %d, started as %s ===\n", getpid(), argc > 0 ? argv[0] : "?");
+ 	setup_disk_dev_nodes();
+ 	{
+@@ -1016,12 +1021,14 @@ main(int argc, char **argv, char **envp)
+ 	 * (mkcameraresources.py). The image holds the whole directory: NSBundle lists a directory to
+ 	 * find a resource in it, and a union mount lists only its upper layer.
+ 	 */
++#ifndef SONGYUAN_PORT
+ 	if (mount("bindfs", "/System/Library/PrivateFrameworks/CMCapture.framework/V57", MNT_RDONLY,
+ 	    (void *)in_image("/lib/CMCaptureResources/V57")) != 0) {
+ 		printf("init: camera resource mount failed: %s\n", strerror(errno));
+ 		reboot(RB_HALT);
+ 		return 1;
+ 	}
++#endif
+ 	show_system();
+ 	if (!mount_writable()) {
+ 		printf("init: data volume mount failed; stopping before launchd\n");
+diff --git a/userland/src/boot/init_mount.inc b/userland/src/boot/init_mount.inc
+index 7d38a88..7725387 100644
+--- a/userland/src/boot/init_mount.inc
++++ b/userland/src/boot/init_mount.inc
+@@ -281,7 +281,7 @@ static int var_on_flash;                /* this boot: /private/var is the APFS d
+ static int
+ mount_writable(void)
+ {
+-	static char skeleton[16384];
++	static char skeleton[131072];
+ 	static const char *const markers[] = { "/private/var/db/diagnostics/.migrated",
+ 		                               "/private/var/db/diagnostics/timesync/.migrated", "/private/var/db/uuidtext/.migrated" };
+ 	int ok = 0, kind, fd, made = 0, files = 0;
+@@ -289,7 +289,11 @@ mount_writable(void)
+ 	struct stat st;
+ 
+ 	printf("\n-- writable filesystem --\n");
+-	kind = var_is_apfs();
++	#ifdef SONGYUAN_PORT
++    kind = 0; /* RAM Data only; never probe or format persistent Data */
++#else
++    kind = var_is_apfs();
++#endif
+ 	if (kind > 0) {
+ 		ok = var_on_flash = mount("apfs", "/private/var", 0, (void *)"/dev/disk1s2") == 0;
+ 		if (ok) {
+@@ -312,7 +316,7 @@ mount_writable(void)
+ 	}
+ 
+ 	/* the directories of the data volume, as listed in the template that ships with iOS (ios26/full-system.py) */
+-	read_whole(in_image("/etc/var.skel"), skeleton, sizeof(skeleton));
++	if (read_whole(in_image("/etc/var.skel"), skeleton, sizeof(skeleton)) < 0) return 0;
+ 	for (char *line = skeleton; ok && *line;) {
+ 		char *end = strchr(line, '\n'), *f[6];
+ 		int count;
+@@ -632,6 +636,23 @@ mount_cryptex(const char *name, const char *container, const char *flashdev)
+ 	check(1, what);
+ }
+ 
++#ifdef SONGYUAN_PORT
++static int songyuan_cache_aliases(void)
++{
++    const char *from="/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld";
++    const char *targets[]={"/System/Library/Caches/com.apple.dyld","/System/Library/dyld"};
++    char magic[16];int fd=open("/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e",O_RDONLY,0);
++    if(fd<0) return 0;
++    ssize_t n=read(fd,magic,sizeof(magic));close(fd);
++    if(n!=16 || memcmp(magic,"dyld_v1",7)!=0) return 0;
++    if(!mount_dir("/System/Library/Caches")) return 0;
++    for(unsigned i=0;i<sizeof(targets)/sizeof(targets[0]);i++)
++        if(!mount_dir(targets[i]) || !bind_dir(from,targets[i])) return 0;
++    printf("songyuan: SystemOS arm64e cache verified; canonical readonly aliases bound\n");
++    return 1;
++}
++#endif
++
+ static int
+ flash_root(const char *dev)
+ {
+@@ -746,8 +767,16 @@ flash_root(const char *dev)
+ 	 * the flash -- darwin, where Apple's images lie as they are after the iOS volume (containers 1 and 2
+ 	 * of the root's own device).
+ 	 */
+-	mount_cryptex("OS", ",c=1", devpath);
+-	mount_cryptex("App", ",c=2", devpath);
++	#ifdef SONGYUAN_PORT
++    if (strcmp(dev,"ufs_root_os") != 0) return 0;
++    const char *how;
++    check(attach_cryptex("/private/preboot/Cryptexes/OS", "/dev/ufs_root_systemos", &how)==0,
++          "SHNGROOT SystemOS read-only cryptex");
++    check(songyuan_cache_aliases(),"SystemOS shared-cache aliases");
++#else
++    mount_cryptex("OS", ",c=1", devpath);
++    mount_cryptex("App", ",c=2", devpath);
++#endif
+ 	check(bind_dir("/private/preboot/annibale", "/annibale"), "this image back on /annibale");
+ 	if (failures != before) {
+ 		return 0;

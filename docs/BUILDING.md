@@ -9,7 +9,7 @@ python3 tests/test_tools.py
 
 提交身份来自 sources.lock.json；上游主仓库固定三个代码子模块版本。prepare-loader.py 要求上游内核子模块没有修改，补丁应用于新的 local 构建副本。不是把整个 K90 仓库直接替换设备名，也不导入旧恢复树的全部实验。
 
-本轮确认 loader 可在 macOS 的 clang/lld-link 工具链下编译。新基线 XNU、用户态、Mesa/Metal、TrollStore 和 K90 UEFI 尚未为 SM8850 构建。
+新基线 XNU、最小启动用户态和运行态 loader 候选已编译；Mesa/Metal、TrollStore 和 K90 UEFI 未为本机构建。复现步骤见 [运行态构建](BUILD-RUNTIME.md)。
 
 ## 2. 准备 songyuan loader
 
@@ -19,7 +19,7 @@ python3 tools/prepare-loader.py --out local/builds/stage1-new --build
 
 输出包含 xnuloader/loader.efi、build.log 和 manifest.json。修改后源码没有对应的上游提交身份，所以运行时 build-id 明确为 unknown；清单记录上游提交、补丁哈希和产物哈希，不能拿未修改的上游 commit 冒充新源码身份。
 
-当前 series 加入本机 MPIDR/GIC/GOP、只读 USB 命令限制、禁用日志写盘与 K90 菜单/槽位/存储/内核启动，并加入独立的 PSCI 复位与固件看门狗路径。后者仅离线通过，状态见 docs/STATUS.md。
+当前 series 加入本机 MPIDR/GIC/GOP、只读 USB 命令限制、禁用日志写盘与 K90 菜单/槽位/存储/内核启动，并加入独立的 PSCI 复位与固件看门狗路径。正常 PSCI 往返已真机通过，看门狗失联兜底待单独验证；状态见 docs/STATUS.md。
 
 ## 3. 参考固件打包
 
