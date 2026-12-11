@@ -30,7 +30,7 @@ python3 tools/cycle-loader.py --image local/images/boot-songyuan-stage1-recovery
 
 工具没有 flash、erase、set_active、分区或 GPT 写入路径。阶段镜像拒绝下载内核、运行未移植驱动和任意设备 shell。一次 reset 返回 OKAY 只代表命令收到，恢复成功必须由后续 Android 重新枚举及只读核对确认。
 
-**当前该完整自动往返没有通过真机验收。** 首次 stage1 已识别设备，但 UEFI 冷复位后失联；修正版 PSCI/看门狗镜像仅完成离线编译。设备未恢复时不要反复运行此命令。失败报告保留各已通过步骤、错误和恢复状态，不用“loader 查询通过”代替“整个循环通过”。
+**PSCI 修正版已完成完整自动往返真机验收。** Android 重新上线后，根卷清单及两个 APFS 首块预检与启动前一致。首次 UEFI 冷复位镜像曾失联，不应继续使用。看门狗失联兜底尚未单独故障注入验证。失败报告保留各已通过步骤、错误和恢复状态，不用“loader 查询通过”代替“整个循环通过”。
 
 ## 4. 软件恢复边界
 

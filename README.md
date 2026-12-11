@@ -6,7 +6,7 @@
 
 - 上游主仓库、内核、用户态、TrollStore 已固定提交，文档索引覆盖 323 个文件；关键构建、移植、USB 和存储指南已核对，其余文档的精读状态保留在索引中。
 - 新基线的 songyuan 平台描述、只读 USB stage1 loader 已编译，并在真机确认平台、1200×2608 几何、日志及命令限制。
-- 首次收尾的 UEFI 冷复位后失联，Android 未重新枚举。PSCI 复位与看门狗修正版已离线编译，尚未上机；无人值守完整往返尚未验收。
+- 首次 UEFI 冷复位失联已改用 PSCI 复位；修正版已完成 Android → RAM loader → Android 真机往返，根卷清单及 APFS 首块预检结果一致。看门狗失联兜底尚未单独注入故障验证。
 - 旧恢复基线曾验证 OS/SystemOS 挂载、根切换、launchd 及 RAM 可写 Data。它不代表新 K90 基线的内核或桌面已经运行。
 - 新基线内核、SHNGROOT 挂载、annsh 运行态邮箱、840v2 图形、触摸及 TrollStore 均待分阶段移植。
 
@@ -57,4 +57,4 @@ python3 tools/debug.py log --seconds 30
 
 设备实际处于 iOS/loader 时通过 Fastboot 与 `xnuloader` 通信；Android 阶段使用 ADB。`debug.py shell` 保留上游 annsh 协议入口，但在新内核与 annsh 未接通之前会明确拒绝，不能把旧 loader 的日志通道当作运行态 shell。
 
-stage1 完整自动往返仍在排查恢复问题，当前不应无人值守重跑旧复位镜像。具体结果见 [首轮记录](docs/progress/2026-12-12-bootstrap.md)。
+stage1 修正版完整自动往返已通过；不要重跑旧 UEFI 冷复位镜像。具体结果见 [首轮记录](docs/progress/2026-12-12-bootstrap.md)。

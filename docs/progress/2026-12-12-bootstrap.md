@@ -35,3 +35,11 @@ OS/SystemOS 数据仍来自现有 unixnu（sda35、32 GiB）。上机前 Android
 旧恢复目录在切换基线前，已运行到 OS/SystemOS 挂载、原生 launchd 和临时 RAM Data。RAM Data 使用旧 init 的 ramfs 与 145 个目录，内容不持久化；随后 watchdogd 退出引发 panic。这个结果证明 RAM Data 遗漏已补，但不证明桌面完成，也不能代替新 K90 内核验收。
 
 旧源码、镜像和原始日志保留为本地对照，不混入本仓库的源码提交。
+
+## 修正版真机往返验收
+
+设备恢复在线后，仅进行一轮 RAM 临时启动。镜像 SHA-256：`6c00308588cfcda9ac29d8b9807b41b970df7ddbe7544060c4779a310fa32db9`。平台为 songyuan，阶段为 usb-readonly-1，屏幕 1200×2608、stride 4800；日志读取及拒绝测试均通过。发送 reboot 后 Android ADB 自动重新上线。
+
+前后只读预检完全一致：unixnu 容量 34359738368 字节、SHNGROOT 四条目摘要/范围、OS/SystemOS APFS 首块检查。没有改槽、刷写或重写根卷；该比较不是全盘内容哈希。私有报告保存在 `local/rounds/stage1-recovery-verified/`。8 项相关测试及工作区校验通过。
+
+此次通过的是正常 PSCI 重启路径，不证明看门狗失联兜底成功，也未启动新基线 XNU、挂载新内核根卷或进入桌面。下一阶段为 SM8850 最小内核平台和安全设备关闭路径。
