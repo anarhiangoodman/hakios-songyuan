@@ -1,0 +1,60 @@
+# hakios-songyuan
+
+基于 iola1999 的 K90 HakiOS 项目，为 **Redmi K100 Pro Max（songyuan、SM8850、Adreno 840v2）** 建立的独立移植工作区。按阶段推进，不将 K90 的功能直接视为本机可用。
+
+## 1. 当前进度
+
+- 上游主仓库、内核、用户态、TrollStore 已固定提交，文档索引覆盖 323 个文件；关键构建、移植、USB 和存储指南已核对，其余文档的精读状态保留在索引中。
+- 新基线的 songyuan 平台描述、只读 USB stage1 loader 已编译，并在真机确认平台、1200×2608 几何、日志及命令限制。
+- 首次收尾的 UEFI 冷复位后失联，Android 未重新枚举。PSCI 复位与看门狗修正版已离线编译，尚未上机；无人值守完整往返尚未验收。
+- 旧恢复基线曾验证 OS/SystemOS 挂载、根切换、launchd 及 RAM 可写 Data。它不代表新 K90 基线的内核或桌面已经运行。
+- 新基线内核、SHNGROOT 挂载、annsh 运行态邮箱、840v2 图形、触摸及 TrollStore 均待分阶段移植。
+
+当前事实集中在 [进度表](docs/STATUS.md)，下一步见 [移植计划](docs/plan/PORTING.md)，调试入口见 [实时调试](docs/DEBUGGING.md)。
+
+## 2. 保留现有分区
+
+沿用 `unixnu`（`/dev/block/sda35`，32 GiB）及其 `SHNGROOT v2` 四条目：OS、SystemOS、OS.vroot、SystemOS.vroot。Android 原有空间和 GPT 备份保留，不再次缩容、重分区或重写根卷。硬件与存储约束见 [设备配置](devices/songyuan/board.json)。
+
+K90 的 `darwin/darwin_var/darwin_nvram` 布局不能直接套用。此仓库不提供自动分区或刷写入口。
+
+## 3. 源码布局
+
+| 路径 | 内容 |
+| --- | --- |
+| hackios-xnu-kernel | 固定版本的上游内核、loader 与 Metal 实现 |
+| hackios-xnu-userland | 固定版本的上游启动用户态、AIR/Mesa 工具 |
+| TrollStore | K90 分支安装器源码，尚未验收 songyuan |
+| upstream/k90-workspace | 原始说明、完整文档和调试工具，保持原样 |
+| devices/songyuan | 本机板级参数、存储约束 |
+| patches/kernel | songyuan 补丁，按 series 应用 |
+| tools | 本机适用的构建、只读检查和无人值守调试入口 |
+| docs | 本机的进度、适配边界、分析与操作说明 |
+| local | 忽略的本地配置、源码准备树、日志和镜像 |
+
+子模块来源与提交见 [sources.lock.json](sources.lock.json)，版权说明见 [NOTICE.md](NOTICE.md)。
+
+## 4. 准备与检查
+
+```sh
+git submodule update --init --recursive
+python3 tests/test_tools.py
+python3 tools/prepare-loader.py --out local/builds/stage1-new --build
+```
+
+构建需要 clang、lld-link；macOS 使用匹配 LLVM 工具目录加入 PATH。`prepare-loader.py` 校验固定提交、要求上游子模块干净，并把补丁应用到新的本地源码副本，不修改子模块。修改后的 loader 不冒用上游提交作为 build-id，构建清单同时记录上游提交、补丁哈希与产物哈希。
+
+打包 stage1 需要已经在 songyuan 验证过的 UEFI/BootShim 参考镜像；它属于本地输入，不纳入仓库。见 [构建说明](docs/BUILDING.md)。
+
+## 5. 无人值守调试
+
+```sh
+export ANDROID_SERIAL='你的 Android 序列号'
+python3 tools/inspect-root.py --output local/device/root-preflight.json
+python3 tools/debug.py status
+python3 tools/debug.py log --seconds 30
+```
+
+设备实际处于 iOS/loader 时通过 Fastboot 与 `xnuloader` 通信；Android 阶段使用 ADB。`debug.py shell` 保留上游 annsh 协议入口，但在新内核与 annsh 未接通之前会明确拒绝，不能把旧 loader 的日志通道当作运行态 shell。
+
+stage1 完整自动往返仍在排查恢复问题，当前不应无人值守重跑旧复位镜像。具体结果见 [首轮记录](docs/progress/2026-12-12-bootstrap.md)。

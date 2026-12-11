@@ -1,0 +1,15 @@
+/local/
+/out/
+/.venv/
+__pycache__/
+*.pyc
+*.ipsw
+*.img
+*.dmg
+*.aea
+*.mbn
+*.bin
+*.efi
+*.bgra
+*.raw
+*.log

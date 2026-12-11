@@ -1,0 +1,141 @@
+--- a/xnuloader/platform_private.h
++++ b/xnuloader/platform_private.h
+@@ -14,6 +14,7 @@
+ 	uint32_t core_mpidr[8];          /* CPU node reg values, indexed by physical core number. */
+ 	uint32_t timeout_scale;          /* a kernel on several cores gets this much longer to wait for a lock, 0: as it is */
+ 	uint32_t small_cores;            /* a bit for each of the slower cores, by number: "small-core" in the device tree */
++	uint32_t fb_height;             /* shared GOP base requires a panel-height match */
+ 	uint64_t fb_base;                /* the framebuffer the firmware reports (GOP): it tells this device apart */
+ };
+ 
+@@ -53,6 +54,16 @@
+ 	.fb_base = 0xFC800000,
+ };
+ 
++/* songyuan: stock Canoe DT and previously verified GOP geometry. */
++static const struct platform platform_songyuan = {
++ .name="songyuan", .io_base=0x00400000, .io_size=0x3fc00000,
++ .gic_dist=0x17000000, .gic_redist=0x17080000,
++ .gic_redist_size=0x200000, .gic_redist_stride=0x40000,
++ .uart=0, .log_other_cpu=0, .cores=8,
++ .core_mpidr={0,0x100,0x200,0x300,0x400,0x500,0x10000,0x10100},
++ .small_cores=0x3f, .fb_base=0xfc800000, .fb_height=2608,
++};
++
+ /*
+  * The devices the loader knows, told apart by the framebuffer base their UEFI reports. A port to another
+  * device adds its description here (common/new-device.sh writes a starting point, docs/PORTING.md says
+@@ -60,6 +71,7 @@
+  */
+ static const struct platform *const platforms[] = {
+ 	&platform_annibale,
++	&platform_songyuan,
+ };
+ 
+ static int
+--- a/xnuloader/loader_01_base_log_dt.inc
++++ b/xnuloader/loader_01_base_log_dt.inc
+@@ -1,7 +1,11 @@
+ /* ------------------------------------------------------------------------ */
+ /* Fixed conventions shared with the boot shim, the packer and the kernel   */
+ 
++#ifdef SONGYUAN_STAGE1
++#define PAYLOAD_BASE        0xC7800000ULL
++#else
+ #define PAYLOAD_BASE        0xF0000000ULL
++#endif
+ #define PAYLOAD_MAGIC       0x50554E58u /* "XNUP" */
+ 
+ struct payload_header { uint32_t magic; uint32_t size; };
+@@ -38,7 +42,7 @@
+  */
+ #define PAYLOAD_RESERVE_SIZE 0x03800000ULL        /* R: [PAYLOAD_BASE, PAYLOAD_BASE + R) stays reserved in the UEFI memory map */
+ #define PAYLOAD_CONTAINER_MAX 0x03700000ULL       /* C: largest downloaded or parsed container, header included */
+-#define PANIC_LOG_BASE      0xF3700000ULL         /* inside the reservation, right after the container bound; up to PAYLOAD_BASE + PAYLOAD_RESERVE_SIZE the RAM stays reserved */
++#define PANIC_LOG_BASE      (PAYLOAD_BASE + PAYLOAD_CONTAINER_MAX)         /* inside the reservation, right after the container bound; up to PAYLOAD_BASE + PAYLOAD_RESERVE_SIZE the RAM stays reserved */
+ 
+ /* ------------------------------------------------------------------------ */
+ /* XNU structures (pexpert/pexpert/arm64/boot.h, mach-o/loader.h)           */
+@@ -508,6 +512,9 @@
+ 	efi_block_io *bio;
+ 
+ 	compose_logs(klog, klog_len);
++#ifdef SONGYUAN_STAGE1
++	return; /* staged USB text only; no partition discovery or writes */
++#endif
+ 	/* while memory and devices are held, or after a firmware fault, not even the firmware's
+ 	 * partition query runs (find_log_partition walks BootServices); the staged text is what
+ 	 * "upload" fetches. The active watch loop is the only exception, and the exception
+--- a/xnuloader/loader_04_fault_payload_nvram.inc
++++ b/xnuloader/loader_04_fault_payload_nvram.inc
+@@ -48,6 +48,13 @@
+ static void
+ wdt_pet(void)
+ {
++#ifdef SONGYUAN_STAGE1
++    if(wdt_armed && !firmware_fault &&
++       READ_SYSREG(CNTVCT_EL0)-host_last_cmd < 120*READ_SYSREG(CNTFRQ_EL0))
++        smc_call(VIRT_WDT_PET,0,0,NULL,NULL);
++    return;
++#endif
++
+ 	if (running_live != NULL) {
+ 		host_last_cmd = READ_SYSREG(CNTVCT_EL0);
+ 	}
+@@ -75,7 +82,7 @@
+ {
+ 	uint64_t ctl = 0, since = 0;
+ 
+-	if (PLAT != &platform_annibale) {
++	if (PLAT != &platform_annibale && PLAT != &platform_songyuan) {
+ 		return; /* SMC is not routed anywhere useful on QEMU virt */
+ 	}
+ 	uint64_t st = smc_call(VIRT_WDT_STATUS, 0, 0, &ctl, &since);
+--- a/xnuloader/loader_06_usb_entry.inc
++++ b/xnuloader/loader_06_usb_entry.inc
+@@ -656,6 +656,16 @@
+ fb_command(char *cmd)
+ {
+ 	int live = running_live != NULL;
++#ifdef SONGYUAN_STAGE1
++    if(str_eq(cmd,"reboot")) { fb_reply("OKAY", "");int64_t status=psci_reset_attempt();firmware_fault=1;set_result("reset-failed",(uint64_t)status,0);return; }
++    if(str_eq(cmd,"getvar:platform")) { fb_reply("OKAY", "songyuan");return; }
++    if(str_eq(cmd,"getvar:songyuan-stage")) { fb_reply("OKAY", "usb-readonly-1");return; }
++    if(!(starts_with(cmd,"getvar:") || str_eq(cmd,"upload") ||
++         str_eq(cmd,"oem log") || str_eq(cmd,"oem screenshot"))) {
++        fb_reply("FAIL","songyuan stage1: read-only USB commands only");return;
++    }
++#endif
++
+ 
+ 	host_last_cmd = READ_SYSREG(CNTVCT_EL0);
+ 	menu_host_command(cmd);
+@@ -1128,7 +1138,8 @@
+ 		SCREEN.height = GOP->mode->info->height;
+ 		SCREEN.stride = GOP->mode->info->pixels_per_scanline * 4;
+ 		for (unsigned i = 0; i < sizeof(platforms) / sizeof(platforms[0]); i++)
+-			if (platforms[i]->fb_base == SCREEN.base)
++			if (platforms[i]->fb_base == SCREEN.base &&
++                (platforms[i]->fb_height == 0 || platforms[i]->fb_height == SCREEN.height))
+ 				PLAT = platforms[i];
+ #ifdef DIRECT_PHONE_PLAT
+ 		/* built for one phone: a framebuffer none of the known ones matches is ours */
+@@ -1141,6 +1152,18 @@
+ 		print("display %d x %d at %x\n", (uint64_t)SCREEN.width, (uint64_t)SCREEN.height, SCREEN.base);
+ 	}
+ 	print("platform %s\n", PLAT->name);
++#ifdef SONGYUAN_STAGE1
++    if(PLAT != &platform_songyuan) {
++        print("songyuan: GOP identity mismatch; stage1 stopped\n");
++        ST->rt->reset_system(0,0,0,NULL);return 0;
++    }
++    print("songyuan stage1: read-only USB; no storage, slot menu, kernel or MMIO drivers\n");
++    set_result("idle",0,0);
++    wdt_arm();
++    if(usb_start()) { flush_log();for(;;) { wdt_pet();usb_poll_command(); } }
++    ST->rt->reset_system(0,0,0,NULL);return 0;
++#endif
++
+ 	skip_ufs_arbitration = (PLAT == &platform_annibale); /* Native UFS driver owns controller setup on K90. */
+ 	install_exception_hook();
+ 	wdt_arm();

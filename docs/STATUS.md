@@ -1,0 +1,37 @@
+# songyuan 适配进度
+
+## 1. 当前结论
+
+更新时间：2026-12-12。新仓库已建立并完成只读 USB loader 的首次真机验证；**未进入新基线的 iOS 内核或桌面，完整无人值守往返尚未通过**。不借用 K90 的功能表宣称 songyuan 已支持。
+
+## 2. 分层状态
+
+| 层 | 旧恢复基线 | 新 K90 基线 |
+| --- | --- | --- |
+| 原厂硬件清单 | SM8850、MPIDR、GIC、1200×2608 已核对 | 配置已整理，平台补丁已编译 |
+| UEFI | songyuan 固件曾 RAM 启动成功 | 本轮复用已验证 FD，未移植 K90 的 annibale UEFI |
+| loader/USB | 日志与载荷上传可用 | 平台、屏幕、日志、只读命令限制真机通过 |
+| 自动恢复 | 旧 loader 曾可回 Android | 首轮 UEFI 冷复位失联；PSCI/看门狗修正版仅离线通过 |
+| SHNGROOT 根卷 | 现有 unixnu 的 OS/SystemOS 只读挂载和切根通过 | 四条目只读预检通过；新内核挂载待接入 |
+| Data | RAM ramfs 初始化通过；不持久化 | 未决定写入布局，不自动初始化磁盘 |
+| launchd/桌面 | launchd 可运行；RAM Data 后继续到 watchdogd 退出 | 新内核及用户态尚未启动 |
+| GPU/Metal | 历史 840v2 接入未达预期 | K90 A830 不能直接启用，未移植 |
+| 触摸 | 历史 FocalTech 8 字节点解析 | K90 Goodix 不匹配，未移植 |
+| Wi-Fi/音频/相机/基带 | 不作完成声明 | 全部关闭，待独立识别与移植 |
+| TrollStore | 未验收 | 固定源码，未构建或安装 |
+| 实时 shell | 旧日志通道不能代替 shell | 上游 annsh 邮箱协议入口已保留，运行态待接通 |
+
+## 3. 现有设备存储
+
+保留 unixnu（sda35）32 GiB 和 SHNGROOT v2 的 OS、SystemOS、OS.vroot、SystemOS.vroot 四个条目。容量、清单摘要、条目边界及两个 APFS 首块由 Android ADB 只读预检确认。原始报告在本地忽略目录，不提交设备序列号或本机路径。
+
+根卷对象和系统窗口按格式解析，不能按旧历史 LBA 硬编码。不会执行 K90 的 darwin 分区创建、切槽、GPT GUID 维护、格式化或根卷覆盖。
+
+## 4. 当前阻塞与下一步
+
+1. **P0 自动恢复**：修复并验证 stage1 → Android 往返和失联兜底。当前设备无响应时停止下发命令，保留现场，继续离线工作。
+2. **P1 SoC 平台**：按 SM8850 移植 XNU 平台、中断、CPU/返回 loader 与安全的设备关闭路径，先单核、帧缓冲验证。
+3. **P2 根卷与调试**：新基线接入 unixnu/SHNGROOT 的 OS/SystemOS 只读窗口，接通 annsh 实时命令邮箱，再移植启动用户态和 RAM Data。
+4. **P3 桌面与外设**：定位原生框架契约，再逐项适配触摸、A840v2 图形及其余外设。120 Hz、壁纸和应用兼容性分别验收。
+
+详细边界见 [移植计划](plan/PORTING.md)，首轮实测见 [阶段记录](progress/2026-12-12-bootstrap.md)。

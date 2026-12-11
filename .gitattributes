@@ -1,0 +1,3 @@
+# Unified-diff context lines contain a leading space before upstream tabs.
+# Validate these files with git apply --check and the patched-source build.
+*.patch -whitespace
