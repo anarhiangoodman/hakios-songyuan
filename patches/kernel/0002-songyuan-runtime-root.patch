@@ -1675,7 +1675,7 @@ index f9183b4..7496673 100644
  		print("ufs: UEFI transfer list unconfirmed; reset before starting another payload\n");
  		set_result("returned-held", 0, 0);
 diff --git a/xnuloader/loader_06_usb_entry.inc b/xnuloader/loader_06_usb_entry.inc
-index c97ea77..a4f69e4 100644
+index c97ea77..e7d0d96 100644
 --- a/xnuloader/loader_06_usb_entry.inc
 +++ b/xnuloader/loader_06_usb_entry.inc
 @@ -656,6 +656,26 @@ static void
@@ -1705,7 +1705,22 @@ index c97ea77..a4f69e4 100644
  
  	host_last_cmd = READ_SYSREG(CNTVCT_EL0);
  	menu_host_command(cmd);
-@@ -1128,7 +1148,8 @@ efi_main(efi_handle image, efi_system_table *st)
+@@ -935,7 +955,14 @@ fb_command(char *cmd)
+ 			if (running_live != NULL) {
+ 				compose_live_log(running_live, running_slide);
+ 			} else {
++#ifdef SONGYUAN_PORT
++                const char *saved=(const char *)(uintptr_t)loader_ctx[CTX_LOG_PA];
++                uint64_t length=loader_ctx[CTX_LOG_LEN];
++                compose_logs(!kernel_resources_held && saved && length <= (1536u<<10) ? saved:NULL,
++                             !kernel_resources_held && saved && length <= (1536u<<10) ? length:0);
++#else
+ 				compose_logs(NULL, 0);
++#endif
+ 			}
+ 			fb_reply("OKAY", "");
+ 		} else if (starts_with(cmd, "reboot") || starts_with(cmd, "oem reboot")) {
+@@ -1128,7 +1155,8 @@ efi_main(efi_handle image, efi_system_table *st)
  		SCREEN.height = GOP->mode->info->height;
  		SCREEN.stride = GOP->mode->info->pixels_per_scanline * 4;
  		for (unsigned i = 0; i < sizeof(platforms) / sizeof(platforms[0]); i++)
@@ -1715,7 +1730,7 @@ index c97ea77..a4f69e4 100644
  				PLAT = platforms[i];
  #ifdef DIRECT_PHONE_PLAT
  		/* built for one phone: a framebuffer none of the known ones matches is ours */
-@@ -1141,6 +1162,27 @@ efi_main(efi_handle image, efi_system_table *st)
+@@ -1141,6 +1169,27 @@ efi_main(efi_handle image, efi_system_table *st)
  		print("display %d x %d at %x\n", (uint64_t)SCREEN.width, (uint64_t)SCREEN.height, SCREEN.base);
  	}
  	print("platform %s\n", PLAT->name);

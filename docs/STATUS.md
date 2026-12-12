@@ -2,7 +2,7 @@
 
 ## 1. 当前结论
 
-更新时间：2026-12-12。新仓库已建立并完成只读 USB loader 的首次真机验证；**未进入新基线的 iOS 内核或桌面，只读 stage1 完整无人值守往返已通过**。不借用 K90 的功能表宣称 songyuan 已支持。
+更新时间：2026-12-12。新仓库已建立并完成只读 USB loader 的首次真机验证；**新基线 XNU 已真机运行并完成 Android 往返；OS 已只读挂载和切根，SystemOS 挂载失败，尚未进入 iOS 桌面**。不借用 K90 的功能表宣称 songyuan 已支持。
 
 ## 2. 分层状态
 
@@ -12,9 +12,9 @@
 | UEFI | songyuan 固件曾 RAM 启动成功 | 本轮复用已验证 FD，未移植 K90 的 annibale UEFI |
 | loader/USB | 日志与载荷上传可用 | 平台、屏幕、日志、只读命令限制真机通过 |
 | 自动恢复 | 旧 loader 曾可回 Android | PSCI 修正版真机往返通过；看门狗失联兜底未单独验收 |
-| SHNGROOT 根卷 | 现有 unixnu 的 OS/SystemOS 只读挂载和切根通过 | 新 loader/用户态映射与挂载已编译，待真机 |
+| SHNGROOT 根卷 | 现有 unixnu 的 OS/SystemOS 只读挂载和切根通过 | 两窗口发布、OS 挂载与切根真机通过；SystemOS 挂载点修复待实测 |
 | Data | RAM ramfs 初始化通过；不持久化 | RAM Data 已编译并通过主机控制流测试，不初始化磁盘 |
-| launchd/桌面 | launchd 可运行；RAM Data 后继续到 watchdogd 退出 | 新内核、init 与 launchd 配置已编译，尚未上机 |
+| launchd/桌面 | launchd 可运行；RAM Data 后继续到 watchdogd 退出 | 新内核/init 已运行；SystemOS 失败，在 launchd 前停止 |
 | GPU/Metal | 历史 840v2 接入未达预期 | K90 A830 不能直接启用，未移植 |
 | 触摸 | 历史 FocalTech 8 字节点解析 | 独立候选编译通过；DMA 归还未验收，保持关闭 |
 | Wi-Fi/音频/相机/基带 | 不作完成声明 | 全部关闭，待独立识别与移植 |

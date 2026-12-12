@@ -148,7 +148,7 @@ index 8181049..fbce31b 100644
  	if (!mount_writable()) {
  		printf("init: data volume mount failed; stopping before launchd\n");
 diff --git a/userland/src/boot/init_mount.inc b/userland/src/boot/init_mount.inc
-index 7d38a88..7725387 100644
+index 7d38a88..cd936f4 100644
 --- a/userland/src/boot/init_mount.inc
 +++ b/userland/src/boot/init_mount.inc
 @@ -281,7 +281,7 @@ static int var_on_flash;                /* this boot: /private/var is the APFS d
@@ -206,7 +206,7 @@ index 7d38a88..7725387 100644
  static int
  flash_root(const char *dev)
  {
-@@ -746,8 +767,16 @@ flash_root(const char *dev)
+@@ -746,8 +767,18 @@ flash_root(const char *dev)
  	 * the flash -- darwin, where Apple's images lie as they are after the iOS volume (containers 1 and 2
  	 * of the root's own device).
  	 */
@@ -215,7 +215,9 @@ index 7d38a88..7725387 100644
 +	#ifdef SONGYUAN_PORT
 +    if (strcmp(dev,"ufs_root_os") != 0) return 0;
 +    const char *how;
-+    check(attach_cryptex("/private/preboot/Cryptexes/OS", "/dev/ufs_root_systemos", &how)==0,
++    int sy_mount=attach_cryptex("/private/preboot/Cryptexes/OS", "/dev/ufs_root_systemos", &how);
++    if(sy_mount) printf("songyuan: SystemOS attach: %s\n",strerror(errno));
++    check(sy_mount==0,
 +          "SHNGROOT SystemOS read-only cryptex");
 +    check(songyuan_cache_aliases(),"SystemOS shared-cache aliases");
 +#else

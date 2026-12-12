@@ -32,3 +32,13 @@ XNU、运行态 loader、init、annsh、输入服务、SpringBoard 兼容库均�
 本轮准备上机时，Android ADB 已无法找到设备，Fastboot 也没有设备。kernel-probe-1 仅执行了 Android 只读身份查询，未到 reboot bootloader、fastboot boot 或内核载荷上传。因此不能称新内核已经启动或失败，更不能宣称已进入 iOS。随后继续完成离线构建，没有盲复位或刷写。
 
 下一轮需要设备重新枚举，先验证 40 秒单核内核及返回，再运行 180 秒 SHNGROOT 用户态候选，并按日志继续修复到原生 iOS 桌面。完整复现命令见 [运行态构建](../BUILD-RUNTIME.md)。
+
+## 5. 新内核真机首批结果
+
+设备重新上线后完成两轮 RAM 测试，没有进行第三轮。40 秒单核测试在 CPU7 运行新基线 Darwin 25.6.0 内核，发布 OS/SystemOS 两个只读窗口，随后返回 loader 并恢复 Android；根卷预检前后一致。没有 RAM 根卷的探针等待 IOMedia 属于这轮配置的预期边界。
+
+180 秒用户态候选完成 OS 只读挂载、50 个系统应用入口和切根，SystemOS 挂载及共享缓存别名失败，init 在 launchd 前停止。切根后原 RAM 卷位于 /private/preboot，其根目录缺少 Cryptexes/OS；构建工具已补齐该挂载点及早期 xpc 目录，并新增实际挂载错误日志。修正版已编译打包，尚未上机。用户照片与此失败阶段一致，44% 只是 loader 阶段提示，不表示原生桌面已启动。
+
+该失败轮仍由定时返回链回到 loader，PSCI 重启后 Android ADB 曾重新上线，容量、四条目清单及 APFS 首块检查与启动前一致。用户随后要求回 Android，未再发起新启动；再次查询时 USB 已不在 ADB/Fastboot 列表，因此区分“报告已确认恢复 Android”和“当前 USB 未枚举”。
+
+另发现上游 oem log 在返回后重新组合空内核日志，导致报告误记 kernel_log_present=false。运行中的私有 live.log 已记录 Darwin 版本及用户态失败信息；修正主机证据保存和运行态 loader 返回后日志读取，修正版未实测，不篡改原始报告。

@@ -8,7 +8,7 @@ def build(src,kernel,osroot,out):
     if version.get('ProductBuildVersion')!='23G90':raise ValueError('requires stock iOS 26.6.2 / 23G90 resources')
     if out.exists():raise ValueError('choose a new output directory')
     out.mkdir(parents=True);boot=out/'boot';aux=out/'helper';obj=out/'obj';obj.mkdir()
-    for d in ['sbin','annibale','dev','flash','private/preboot/Cryptexes/OS','private/preboot/Cryptexes/App']:(boot/d).mkdir(parents=True,exist_ok=True)
+    for d in ['sbin','annibale','dev','flash','private/preboot/Cryptexes/OS','private/preboot/Cryptexes/App','Cryptexes/OS','Cryptexes/App','System/Library/xpc']:(boot/d).mkdir(parents=True,exist_ok=True)
     for d in ['sbin','bin','etc','empty','xpc','LaunchDaemons','lib','var','Cryptexes/OS','Cryptexes/App']:(aux/d).mkdir(parents=True,exist_ok=True)
     def run(args,cwd=None):subprocess.run([str(x) for x in args],cwd=cwd,check=True)
     cc=['xcrun','--sdk','iphoneos','clang','-arch','arm64','-Os','-static','-nostdlib','-ffreestanding','-fno-stack-protector','-fno-builtin','-DSONGYUAN_PORT','-I'+str(src/'userland/libmini')]

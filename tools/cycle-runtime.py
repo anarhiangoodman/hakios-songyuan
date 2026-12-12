@@ -32,12 +32,15 @@ try:
   time.sleep(3)
   state=d.getvar('result');result['loader_result']=state
   log=d.log();(report/'live.log').write_text(log)
+  if state=='running 0 0':
+   (report/'kernel-live.log').write_text(log)
+   if '=== init:' in log:(report/'userland-live.log').write_text(log)
   if state!='running 0 0':break
  else:raise RuntimeError('kernel did not return within fixed budget')
  log=d.log();(report/'final.log').write_text(log)
  if '-held' in state or not state.startswith(('returned ','checkpoint ','early-exception ')):
   raise RuntimeError('kernel did not return with resources released: '+state)
- result['kernel_log_present']='Darwin Kernel Version' in log
+ result['kernel_log_present']='Darwin Kernel Version' in log or ((report/'kernel-live.log').exists() and 'Darwin Kernel Version' in (report/'kernel-live.log').read_text())
  result['ios_started']=False # must be established from native launchd and desktop evidence separately
  d.fb('reboot');reset=True
  c.wait_for(lambda:'device' in d.adb('get-state'),90,'Android did not re-enumerate')
