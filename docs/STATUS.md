@@ -2,7 +2,7 @@
 
 ## 1. 当前结论
 
-更新时间：2026-12-12。新仓库已建立并完成只读 USB loader 的首次真机验证；**新基线 XNU 已真机运行并完成 Android 往返；OS 已只读挂载和切根，SystemOS 挂载失败，尚未进入 iOS 桌面**。不借用 K90 的功能表宣称 songyuan 已支持。
+更新时间：2026-12-12。新仓库已建立并完成只读 USB loader 的首次真机验证；**新基线 XNU 已真机运行并完成 Android 往返；OS 已只读挂载和切根，SystemOS graft 与原生用户态通过，图形上下文失败，尚未进入 iOS 桌面**。不借用 K90 的功能表宣称 songyuan 已支持。
 
 ## 2. 分层状态
 
@@ -15,7 +15,7 @@
 | SHNGROOT 根卷 | 现有 unixnu 的 OS/SystemOS 只读挂载和切根通过 | OS 切根、SystemOS graft 与共享缓存绑定真机通过 |
 | Data | RAM ramfs 初始化通过；不持久化 | RAM Data 已编译并通过主机控制流测试，不初始化磁盘 |
 | launchd/桌面 | launchd 可运行；RAM Data 后继续到 watchdogd 退出 | 原生 launchd、SpringBoard/backboardd 连接通过；图形上下文失败，白苹果 |
-| GPU/Metal | 历史 840v2 接入未达预期 | K90 A830 不能直接启用，未移植 |
+| GPU/Metal | 历史 840v2 接入未达预期 | A840v2 后端编译和只读 L1 真机通过；DMA/Metal 未验收 |
 | 触摸 | 历史 FocalTech 8 字节点解析 | 独立候选编译通过；DMA 归还未验收，保持关闭 |
 | Wi-Fi/音频/相机/基带 | 不作完成声明 | 全部关闭，待独立识别与移植 |
 | TrollStore | 未验收 | 固定源码，未构建或安装 |
@@ -34,7 +34,7 @@
 3. **P2 根卷与调试**：新基线接入 unixnu/SHNGROOT 的 OS/SystemOS 只读窗口，接通 annsh 实时命令邮箱，再移植启动用户态和 RAM Data。
 4. **P3 桌面与外设**：定位原生框架契约，再逐项适配触摸、A840v2 图形及其余外设。120 Hz、壁纸和应用兼容性分别验收。
 
-当前设备不在 ADB/Fastboot 列表，首次内核预检在任何重启或载荷传输之前停止。离线候选和复现步骤见 [运行态构建](BUILD-RUNTIME.md) 与 [本轮记录](progress/2026-12-12-runtime-candidate.md)。
+早期设备离线时，首次内核预检曾在任何重启或载荷传输之前停止。离线候选和复现步骤见 [运行态构建](BUILD-RUNTIME.md) 与 [本轮记录](progress/2026-12-12-runtime-candidate.md)。
 
 SystemOS 挂载点修正版已通过新目录补丁应用、loader/用户态重建、两个 APFS 独立结构及逐文件校验，未再次启动设备。详见 [离线校验记录](progress/2026-12-12-offline-validation.md)。
 
@@ -48,4 +48,4 @@ SystemOS 挂载点修正版已通过新目录补丁应用、loader/用户态重�
 
 当前只允许 `adreno=1 adreno_return=1` 的只读 L1 探针。它读取 cmd-db、GCC 状态和 GPUCC 识别信息，不主动打开时钟、不加载 GMU、不启用 DMA、不注册 Metal 服务；`adreno>1`、`gpu=1` 仍拒绝。A830 的多上下文接口尚未冒充为 A840v2 能力，提交、SMMU、GMU、cache/fence 和停机归还仍需逐项验证。
 
-Android 侧已复核设备为 `songyuan` / `Adreno840v2`，频率表最高 1.2 GHz，DT 芯片 ID 与内核常量一致。新增 `--gpu-probe` 载荷选项和离线参数校验；未进行本轮真机启动，未修改 unixnu、GPT 或持久化数据。
+Android 侧已复核设备为 `songyuan` / `Adreno840v2`，频率表最高 1.2 GHz，DT 芯片 ID 与内核常量一致。新增 `--gpu-probe` 载荷选项和离线参数校验；随后完成一次限时 RAM 启动：L1 PASSED，GCC cfg_ahb=`0x08000001`，GPUCC cx_gdscr=`0x0222f801`，未开启 GMU/DMA。内核返回 loader（`returned 26357 0`），Android 重新枚举且根卷清单前后一致；未修改 unixnu、GPT 或持久化数据。

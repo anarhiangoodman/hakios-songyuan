@@ -69,7 +69,9 @@
     "gpu": {
       "family": "Adreno 840v2",
       "k90_a830_enabled": false,
-      "status": "not-ported"
+      "status": "a840v2-read-only-l1-hardware-tested-dma-disabled",
+      "chip_id": "0x44050a01",
+      "maximum_android_frequency_hz": 1200000000
     },
     "audio_radio_camera": {
       "k90_initializers_enabled": false,
