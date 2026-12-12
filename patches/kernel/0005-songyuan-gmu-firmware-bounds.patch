@@ -1,0 +1,29 @@
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc
+index cdeb796..bff5793 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc
+@@ -184,7 +184,8 @@ static bool
+ gmu_fw_load(const uint8_t *fw, uint64_t len)
+ {
+ 	unsigned itcm = 0, dtcm = 0, mem = 0, bad = 0;
+-	for (uint64_t off = 0; off + 16 <= len;) {
++	for (uint64_t off = 0; off < len;) {
++		if (len - off < 16) return false;
+ 		uint32_t h[4];
+ 		memcpy(h, fw + off, 16);
+ 		uint32_t addr = h[0], size = h[1];
+@@ -199,10 +200,10 @@ gmu_fw_load(const uint8_t *fw, uint64_t len)
+ 		}
+ 		bool tcm = addr < 0x4000u || (addr >= GMU_DTCM_BASE && addr - GMU_DTCM_BASE < 0x4000u);
+ 		if (tcm) {
+-			if (size < 4) {
+-				continue;
+-			}
+-			if ((size & 3u) || (addr & 3u)) {
++			/* One-byte version metadata at addr=0 is not executable TCM. */
++			if (size < 4 && addr == 0 && (h[2] == 2 || h[2] == 3)) continue;
++			uint32_t relative = addr < 0x4000u ? addr : addr - GMU_DTCM_BASE;
++			if ((size & 3u) || (addr & 3u) || size > 0x4000u - relative) {
+ 				annibale_tl("adreno-gen8: GMU fw unaligned TCM block %#x+%#x\n", addr, size);
+ 				return false;
+ 			}
