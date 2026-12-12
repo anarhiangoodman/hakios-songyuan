@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "34ebd2bb817c90dc1a22d47a5d74d0b6e3f7a1ed",
+      "commit": "c6510bb4a411f7d7435e1f2e4229f0b0058f4d1b",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -94,6 +94,26 @@
         {
           "file": "0021-songyuan-separate-system-data.patch",
           "sha256": "e09f19d5d437b1b2dfc2ad2fb37e2eb009b005d8fa72b814fdf64615c78cee27"
+        },
+        {
+          "file": "0022-songyuan-apfs-progress-completion.patch",
+          "sha256": "4ed64fa6efdd103ec6ba0da4923ae2252d33bda08821b39c08c39568ce8f5d9a"
+        },
+        {
+          "file": "0023-songyuan-apfs-close-admission.patch",
+          "sha256": "283cb289b28a706fb311bc73ed2aca486db8b23d6a23449e3e6b43ff26a2a065"
+        },
+        {
+          "file": "0024-songyuan-apfs-cluster-wrapper.patch",
+          "sha256": "6d5f20cbc54a31562cdf72819926f31cf31a2b9cac2c5dbfc4841ee4f8374223"
+        },
+        {
+          "file": "0025-songyuan-apfs-map-before-admission.patch",
+          "sha256": "08198fc39e720f26ae083ea3a93abfcf67603e0636754f9b1a06255d39cb1a81"
+        },
+        {
+          "file": "0026-songyuan-apfs-withdraw-blocking-experiments.patch",
+          "sha256": "6fcec1d566a3286e31b1c0da51731ce710b635c6a13a16353adbbef3be29c3fd"
         }
       ]
     },

@@ -151,3 +151,7 @@ Keychains 权限修复后，同轮日志确认 SpringBoard 完成启动、成为
 ## 28. 用户授权删除 unixnu 并迁移独立分区（2026-12-13）
 
 已按用户要求删除旧 unixnu，F2FS 在线缩容并重写 GPT 为 darwin 16 GiB、darwin_var 32 GiB、darwin_nvram 32 MiB。主备 GPT 与 F2FS 段数读回通过，Android 已正常重启、新节点容量核对通过、/data 正常挂载。系统 16 GiB/Data 32 GiB 已写入且全分区 SHA-256 读回匹配，NVRAM 已清零；首次输入流异常写入未通过校验，已改用校验临时文件与设备本地 dd 重写通过。新布局首次真机启动已通过根切换、SystemOS graft、32 GiB 可写 Data 和原生 launchd/annsh；用户确认白苹果进度条，未进入桌面，APFS 早期统计有 4 次失败/慢速排空，后续 599 次提交时累计 14 次，仍待修复。kernel 直接提交独立分区支持与本机离线规划器，loader/内核编译及 22 项测试通过；原系统内部保持 SHNGROOT v2 四条目，不直接套 K90 的 V57 原始镜像偏移。详见 [独立分区记录](plan/SEPARATE-DISKS.md)。
+
+## 29. APFS 写回排查与失败实验撤回（2026-12-13）
+
+已直接提交 kernel/songyuan 的完成上下文、真实进展计数/错误屏障、睡前重查与 UPL wrapper/cluster 子 I/O 计数修正。25 项主机测试通过。四轮真机未完成压力验收：首版持续迁移仍触发总期限；持锁排空及预映射方案均复现 fsync 超时，最后固定为 1 个未发送映射、0 在途 I/O，线程栈位于 apfs_wio_drain。已通过 fb3ac04/c6510bb 撤回这两个阻塞实验，保留完成通知和诊断修正，不将超时当成功、不丢弃待写映射。最终源码 c6510bb，APFS 超时仍未解决，持久化读回未验收；没有重分区、格式化 Data 或刷 boot。详见 [写回记录](progress/2026-12-13-apfs-writeback.md)。

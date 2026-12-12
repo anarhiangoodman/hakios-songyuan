@@ -1,0 +1,71 @@
+diff --git a/xnu/files/bsd/miscfs/apfs/apfs_vfsops_write.inc b/xnu/files/bsd/miscfs/apfs/apfs_vfsops_write.inc
+index 6d833ef..368e4ff 100644
+--- a/xnu/files/bsd/miscfs/apfs/apfs_vfsops_write.inc
++++ b/xnu/files/bsd/miscfs/apfs/apfs_vfsops_write.inc
+@@ -206,7 +206,6 @@ apfs_wdata_dirty(struct apfs_mount *am)
+ /* Keep the previous completion and filesystem-private state separate from our filter. */
+ struct apfs_wio_context {
+ 	struct apfs_wmount *wm;
+-	bool mapped;
+ 	void (*next)(buf_t, void *);
+ 	void *next_arg;
+ };
+@@ -220,10 +219,6 @@ apfs_wio_done(buf_t bp, void *arg)
+ 	void *next_arg = ctx->next_arg;
+ 	int error = buf_error(bp);
+ 	if (!error && buf_resid(bp)) error = EIO;
+-	if (ctx->mapped) {
+-		buf_setdataptr(bp, 0);
+-		buf_unmap(bp);
+-	}
+ 	lck_spin_lock(&wm->wm_spin);
+ 	assert(wm->wm_io > 0);
+ 	wm->wm_io--;
+@@ -250,19 +245,6 @@ apfs_wio_start(struct apfs_mount *am, buf_t bp)
+ 	struct apfs_wio_context *ctx = kalloc_type(struct apfs_wio_context, Z_NOWAIT | Z_ZERO);
+ 	if (ctx == NULL) return ENOMEM;
+ 	ctx->wm = wm;
+-	/* Prepare the UPL before admission to the drain barrier. buf_map may
+-	 * wait on another VM operation which itself needs the mount lock. */
+-	if (buf_dataptr(bp) == 0) {
+-		caddr_t data = NULL;
+-		int error = buf_map(bp, &data);
+-		if (error || data == NULL) {
+-			if (!error) buf_unmap(bp);
+-			kfree_type(struct apfs_wio_context, ctx);
+-			return error ? error : ENOMEM;
+-		}
+-		buf_setdataptr(bp, (uintptr_t)data);
+-		ctx->mapped = true;
+-	}
+ 
+ 	lck_spin_lock(&wm->wm_spin);
+ 	for (uint32_t i = 0; i < wm->wm_nmap;) {
+@@ -289,7 +271,7 @@ apfs_wio_start(struct apfs_mount *am, buf_t bp)
+ 
+ /*
+  * Before a checkpoint, with the exclusive lock held: every data write mapped so far is sent and
+- * done. Unsent mappings release mount locks; sent I/O drains with new mappings excluded.
++ * done. Every sleep releases the mount locks so producers and completions can advance.
+  * The stall deadline follows completed I/O only; submissions cannot hide a stuck device.
+  * Returns with the exclusive mount lock held and the time it was released (mach ticks).
+  */
+@@ -323,16 +305,8 @@ apfs_wio_drain(struct apfs_mount *am, int *err_out)
+ 			if (err_out != NULL) *err_out = wm->wm_io_error ? wm->wm_io_error : ETIMEDOUT;
+ 			break;
+ 		}
+-		/* Once all mappings were sent, close admission until their I/O completes.
+-		 * strategy and our completion filter use wm_spin only, not the mount locks.
+-		 * Releasing here admits fresh blockmaps forever under migration traffic.
+-		 * Unsent mappings still require the unlocked path below to make progress. */
+-		if (wm->wm_nmap == 0) {
+-			(void)lck_spin_sleep_deadline(&wm->wm_spin, LCK_SLEEP_DEFAULT, (event_t)&wm->wm_io,
+-			    THREAD_UNINT, MIN(deadline, total_deadline));
+-			continue;
+-		}
+-		/* Unsent mappings may need mount locks before reaching strategy. */
++		/* No mount locks across an I/O wait, even when all mappings were already sent.
++		 * Reacquire before observing quiescence and publishing a checkpoint. */
+ 		lck_spin_unlock(&wm->wm_spin);
+ 		gone = mach_absolute_time();
+ 		apfs_unlock_exclusive(am);

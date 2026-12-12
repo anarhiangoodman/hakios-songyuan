@@ -18,3 +18,8 @@
 0019-songyuan-touch-phase-gpio-fallback.patch
 0020-songyuan-default-software-touch.patch
 0021-songyuan-separate-system-data.patch
+0022-songyuan-apfs-progress-completion.patch
+0023-songyuan-apfs-close-admission.patch
+0024-songyuan-apfs-cluster-wrapper.patch
+0025-songyuan-apfs-map-before-admission.patch
+0026-songyuan-apfs-withdraw-blocking-experiments.patch
