@@ -62,6 +62,8 @@ try:
      if found:
       d.fb('oem','sh dump '+found[-1]);time.sleep(2)
       (report/(name+'-dump.log')).write_text(d.log())
+      d.fb('oem','sh maps '+found[-1]);time.sleep(2)
+      (report/(name+'-maps.log')).write_text(d.log())
    d.fb('oem','screenshot');d.fb('get_staged',str(report/'screen.bgra'))
    result['screen_geometry']=d.getvar('screen')
   if state!='running 0 0':break
