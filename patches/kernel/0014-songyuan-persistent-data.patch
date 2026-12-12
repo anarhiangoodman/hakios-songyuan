@@ -1,0 +1,99 @@
+diff --git a/xnu/files/bsd/dev/annibale/annibale_ufs.c b/xnu/files/bsd/dev/annibale/annibale_ufs.c
+index 6151d93..ff2a625 100644
+--- a/xnu/files/bsd/dev/annibale/annibale_ufs.c
++++ b/xnu/files/bsd/dev/annibale/annibale_ufs.c
+@@ -184,12 +184,20 @@ SYSCTL_QUAD(_kern_annibale, OID_AUTO, darwin_var_bytes, CTLFLAG_RD | CTLFLAG_LOC
+ static int
+ ufs_request(uint32_t op, uint32_t part, uint64_t lba, uint64_t count, uint8_t *dst, const uint8_t *src)
+ {
++	if (part >= ufs_page->parts || !count || !ufs_page->part[part].block_size ||
++	    count > ufs_page->buffer_size / ufs_page->part[part].block_size ||
++	    lba >= ufs_page->part[part].blocks || count > ufs_page->part[part].blocks-lba) return EINVAL;
+ 	uint64_t bytes = count * ufs_page->part[part].block_size, started, waited_ms = 0;
+ 	uint32_t seq = ++ufs_seq;
+ 	int64_t status;
+ 
+ #ifdef SONGYUAN_PORT
+-    if (op != BLOCK_OP_READ) return EROFS;
++    int persistent_data = 0;
++    if (op != BLOCK_OP_READ) PE_parse_boot_argn("songyuan_persistent_data", &persistent_data, sizeof(persistent_data));
++    if (op != BLOCK_OP_READ && persistent_data != 1) return EROFS;
++    if (op != BLOCK_OP_READ && (op != BLOCK_OP_WRITE ||
++        (int)part != ufs_darwin_var_part || ufs_page->write_part_plus_one != part+1 ||
++        (ufs_page->part[part].blocks != 4194304ULL || ufs_page->part[part].block_size != 4096))) return EROFS;
+ #endif
+ 	if (ufs_dead) {
+ 		return EIO;
+diff --git a/xnuloader/loader_03_ufs_block_watch.inc b/xnuloader/loader_03_ufs_block_watch.inc
+index 2623482..b64967c 100644
+--- a/xnuloader/loader_03_ufs_block_watch.inc
++++ b/xnuloader/loader_03_ufs_block_watch.inc
+@@ -139,10 +139,11 @@ static void root_windows(void)
+     uint64_t bs=bio->media->block_size;
+     if(!bs || bs>4096 || (bs&(bs-1)) || bio->media->last_block==~0ULL ||
+        bio->media->last_block+1>~0ULL/bs || (bio->media->last_block+1)*bs!=34359738368ULL ||
+-       block_shared.parts>BLOCK_MAX_PARTS-2) return;
++       block_shared.parts>BLOCK_MAX_PARTS-3) return;
+     if(EFI_ERROR(root_read(bio,0,4096,manifest)) || !sr_parse(manifest,(bio->media->last_block+1)*bs,w)) {
+         print("songyuan: invalid SHNGROOT v2; root windows not published\n");return;
+     }
++    uint64_t root_image_bytes=sr_u64(manifest+16);
+     for(unsigned i=0;i<2;i++)
+         if(EFI_ERROR(root_read(bio,w[i].offset,4096,manifest)) || memcmp(manifest+32,"NXSB",4)) {
+             print("songyuan: root window has no APFS NXSB\n");return;
+@@ -154,6 +155,20 @@ static void root_windows(void)
+         block_bios[n]=bio;block_window[n]=1;block_window_offset[n]=w[i].offset;
+         print("songyuan: %s read-only offset %d bytes %d\n",bp->name,w[i].offset,w[i].size);
+     }
++    /* Fixed Data window, independent of and beyond the original SHNGROOT image. */
++    if (root_image_bytes<=17179869184ULL && !EFI_ERROR(root_read(bio,17179869184ULL,4096,manifest)) &&
++        !memcmp(manifest+32,"NXSB",4)) {
++        uint32_t data_bs; uint64_t data_blocks;
++        memcpy(&data_bs,manifest+36,4);memcpy(&data_blocks,manifest+40,8);
++        if (data_bs==4096 && data_blocks==4194304ULL && bs==4096 && !bio->media->read_only) {
++            unsigned n=block_shared.parts++;struct loader_block_part *bp=&block_shared.part[n];
++            memset(bp,0,sizeof(*bp));memcpy(bp->name,"darwin_var",11);
++            bp->block_size=4096;bp->blocks=4194304ULL;bp->unit=0xffff;bp->lun=0xff;
++            block_bios[n]=bio;block_window[n]=2;block_window_offset[n]=17179869184ULL;
++            block_shared.write_part_plus_one=n+1;block_shared.write_first=0;
++            print("songyuan: Data window available at 16 GiB, size 16 GiB\n");
++        }
++    }
+ }
+ 
+ static int block_enabled;
+@@ -689,8 +704,8 @@ block_poll(void)
+ 			s = 0x800000000000000FULL;      /* EFI_ACCESS_DENIED */
+ 			bytes = 0;
+ 		} else if (op == BLOCK_OP_WRITE) {
+-			if (1 /* songyuan: all media read-only */ || bio == NULL || ((block_darwin_var_part < 0 || part != (uint32_t)block_darwin_var_part) &&
+-			    (block_darwin_nvram_part < 0 || part != (uint32_t)block_darwin_nvram_part))) {
++			if (bio == NULL || block_window[part] != 2 || block_window_offset[part] != 17179869184ULL ||
++                block_shared.part[part].block_size != 4096 || block_shared.part[part].blocks != 4194304ULL) {
+ 				if (block_writes_refused++ < 8) {
+ 					print("ufs: a write of %d blocks from %d of %s: REFUSED\n", count, lba,
+ 					    block_shared.part[part].name);
+@@ -709,10 +724,11 @@ block_poll(void)
+ 				flush_dcache((uint64_t)(uintptr_t)block_buffer,
+ 				    (uint64_t)(uintptr_t)block_buffer + bytes);
+ 				want = ufs_crc32(block_buffer, bytes);
+-				s = bio->write_blocks(bio, bio->media->media_id, lba, bytes, block_buffer);
++				uint64_t physical_lba = block_window_offset[part]/bio->media->block_size + lba;
++				s = bio->write_blocks(bio, bio->media->media_id, physical_lba, bytes, block_buffer);
+ 				if (!EFI_ERROR(s)) {
+-					bio->flush_blocks(bio);
+-					s = bio->read_blocks(bio, bio->media->media_id, lba, bytes, block_buffer);
++					s = bio->flush_blocks(bio);
++					if (!EFI_ERROR(s)) s = bio->read_blocks(bio, bio->media->media_id, physical_lba, bytes, block_buffer);
+ 					flush_dcache((uint64_t)(uintptr_t)block_buffer,
+ 					    (uint64_t)(uintptr_t)block_buffer + bytes);
+ 					if (!EFI_ERROR(s) && ufs_crc32(block_buffer, bytes) != want) {
+@@ -727,7 +743,7 @@ block_poll(void)
+ 				}
+ 			}
+ 		} else if (op == BLOCK_OP_READ) {
+-			s = block_window[part] ? root_read(bio,block_window_offset[part]+lba*512,bytes,block_buffer) :
++			s = block_window[part] ? root_read(bio,block_window_offset[part]+lba*block_shared.part[part].block_size,bytes,block_buffer) :
+                 bio->read_blocks(bio,bio->media->media_id,lba,bytes,block_buffer);
+ 			/* what the controller wrote is in memory; drop whatever this core held of the buffer */
+ 			flush_dcache((uint64_t)(uintptr_t)block_buffer, (uint64_t)(uintptr_t)block_buffer + bytes);

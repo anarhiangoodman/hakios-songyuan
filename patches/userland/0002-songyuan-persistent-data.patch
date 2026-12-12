@@ -1,0 +1,36 @@
+diff --git a/userland/src/boot/init_mount.inc b/userland/src/boot/init_mount.inc
+index cd936f4..b09a894 100644
+--- a/userland/src/boot/init_mount.inc
++++ b/userland/src/boot/init_mount.inc
+@@ -202,7 +202,11 @@ var_is_apfs(void)
+ 	if (sysctlbyname("kern.annibale.darwin_var_bytes", &var_bytes, &len, NULL, 0) != 0 || var_bytes == 0) {
+ 		return boot_arg("root_apfs") != NULL ? -1 : 0;
+ 	}
+-	fd = open("/dev/rdisk1s2", O_RDONLY, 0);
++	#ifdef SONGYUAN_PORT
++    fd = open("/dev/rufs_darwin_var", O_RDONLY, 0);
++#else
++    fd = open("/dev/rdisk1s2", O_RDONLY, 0);
++#endif
+ 	if (fd >= 0) {
+ 		is = pread(fd, blk, sizeof(blk), 0) == (ssize_t)sizeof(blk) && memcmp(blk + 32, "NXSB", 4) == 0;
+ 		close(fd);
+@@ -290,12 +294,17 @@ mount_writable(void)
+ 
+ 	printf("\n-- writable filesystem --\n");
+ 	#ifdef SONGYUAN_PORT
+-    kind = 0; /* RAM Data only; never probe or format persistent Data */
++    kind = boot_arg("songyuan_persistent_data") ? var_is_apfs() : 0;
++    if (boot_arg("songyuan_persistent_data") && kind<=0) { printf("Data missing or invalid; refusing format/fallback\n"); return 0; }
+ #else
+     kind = var_is_apfs();
+ #endif
+ 	if (kind > 0) {
++		#ifdef SONGYUAN_PORT
++        ok = var_on_flash = mount("apfs", "/private/var", 0, (void *)"/dev/ufs_darwin_var") == 0;
++#else
+ 		ok = var_on_flash = mount("apfs", "/private/var", 0, (void *)"/dev/disk1s2") == 0;
++#endif
+ 		if (ok) {
+ 			printf("  mounted the APFS data volume on /private/var (/dev/disk1s2)\n");
+ 		} else {

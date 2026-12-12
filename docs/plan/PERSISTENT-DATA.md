@@ -6,7 +6,7 @@
 
 ## 2. 候选范围
 
-候选 Data 窗口为分区相对偏移 17179869184（16 GiB）至 34359738368（32 GiB），大小 16 GiB；与原四条目不重叠。保留原 SHNGROOT 头部和四条目不变，以独立且带版本/摘要/边界检查的 Data 配置暴露块窗口。配置的具体位置须在尾部检查后确定。无需修改 GPT、Android /data、槽位或刷 boot。
+候选 Data 窗口为分区相对偏移 17179869184（16 GiB）至 34359738368（32 GiB），大小 16 GiB；与原四条目不重叠。保留原 SHNGROOT 头部和四条目不变，以固定几何与 APFS NXSB 检查暴露独立 Data 块窗口，原 SHNGROOT 的版本、摘要与所有条目边界先行校验。部署镜像另以全量 SHA-256 读回验证。无需修改 GPT、Android /data、槽位或刷 boot。
 
 ## 3. 实现与验收顺序
 
@@ -23,3 +23,9 @@ init 将 Data 卷挂载到 /private/var，首次从原厂模板初始化，后�
 用户已授权使用 unixnu 内部 Data 窗口、制作镜像并写入该窗口。分区改名没有技术必要，因此保持 unixnu 和 GPT 不变。不能据此覆盖整块 unixnu 或重写已有系统卷。
 
 已离线制作空白 16 GiB、Data role 0x40 的 APFS 候选镜像，apfsck 与 apfs-tool writable 检查通过。复现工具为 tools/build-data-image.py，仅生成本地镜像，不操作设备。镜像暂未部署：ADB/Fastboot 均无设备，尾部备份在首个身份查询前停止；且受限写入窗口、flush 错误传播及 init Data 挂载仍需接通。不能将离线镜像检查视为设备持久化验收。
+
+## 6. 在线备份与可写候选（2026-12-12）
+
+设备重新上线后已完整备份候选尾部 16 GiB，非零字节为 0，前后 SHNGROOT 与两个系统卷首块一致。原始备份及 SHA-256 留在 local/persistent-data。0014 内核/loader 与用户态 0002 补丁增加固定 Data 窗口：仅在完整 SHNGROOT 验证通过且 image_bytes 不超过 16 GiB、APFS NXSB 为 4096×4194304 块时发布 darwin_var；所有其他窗口拒绝写入。每次 mailbox 写入同步 flush 并读回 CRC，传播失败。init 使用显式 songyuan_persistent_data 参数挂载，缺失时不自动格式化，模板仅补齐缺失文件。
+
+候选内核、loader、init 已编译，运行态载荷离线契约检查通过，14 项既有测试通过，全部补丁在新的固定源码副本应用成功。tools/deploy-data-image.py 仅接受完整且全零的尾部备份，并在现场复核摘要后初始化固定 16–32 GiB 窗口；使用字节计数避免 USB 管道短读导致 dd 提前结束，部署后全量读回 SHA-256 并复核原根卷。此项不代表持久化启动、桌面或断电一致性已验收。

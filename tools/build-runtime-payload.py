@@ -8,7 +8,7 @@ def sha(p):
  with p.open('rb') as f:
   for chunk in iter(lambda:f.read(1<<20),b''):h.update(chunk)
  return h.hexdigest()
-def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_probe=False,gpu_register_probe=False,gpu_smmu_probe=False,gmu_stage=0,ramdata_mb=0):
+def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_probe=False,gpu_register_probe=False,gpu_smmu_probe=False,gmu_stage=0,ramdata_mb=0,persistent_data=False):
  if not 10<=budget<=240:raise ValueError('budget must be 10..240 seconds')
  files={'kernel':kernel}
  cmd=f'bootcpu=7 cpus=1 ufs=2 ufs_native=0 loader_return_after={budget} -enable_kprintf_spam'
@@ -21,6 +21,9 @@ def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_prob
    files[entry]=p
   cmd+=' root_apfs=ufs_root_os launchd_unsecure_cache=1 songyuan_epoch='+str(epoch)
  else:cmd+=' -v'
+ if persistent_data:
+  if not stage0 or not manifest.get('persistent_data_capable') or ramdata_mb:raise ValueError('requires persistent-capable init and no RAM override')
+  cmd+=' songyuan_persistent_data=1'
  if sum(map(bool,[gpu_probe,gpu_power_probe,gpu_register_probe,gpu_smmu_probe,gmu_stage]))>1:raise ValueError('choose only one GPU experiment')
  if gmu_stage not in (0,5,6,7,8,9,10,11,12,13,14):raise ValueError('GMU stage must be 5, 6 or 7')
  if gmu_stage:
@@ -40,7 +43,7 @@ def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_prob
  out.parent.mkdir(parents=True,exist_ok=True)
  subprocess.run(['python3',source/'xnuloader/mkpayload.py','-o',out,*[k+'='+str(v.resolve()) for k,v in files.items()],'--identity','v54','--exact-cmd',cmd,'--cmdline',cmd],check=True)
  if out.stat().st_size>50<<20:raise ValueError('payload exceeds 50 MiB host budget')
- report={'stage':'runtime-candidate','identity':'v54','sha256':sha(out),'bytes':out.stat().st_size,'budget_seconds':budget,'cmdline':cmd,'components':{k:{'bytes':v.stat().st_size,'sha256':sha(v)} for k,v in files.items()},'storage_writes_enabled':False,'hardware_tested':False,'gpu_probe':f'gmu-l{gmu_stage}' if gmu_stage else 'smmu-l4' if gpu_smmu_probe else 'registers-l3' if gpu_register_probe else 'cx-power-l2' if gpu_power_probe else 'read-only-l1' if gpu_probe else None}
+ report={'stage':'runtime-candidate','identity':'v54','sha256':sha(out),'bytes':out.stat().st_size,'budget_seconds':budget,'cmdline':cmd,'components':{k:{'bytes':v.stat().st_size,'sha256':sha(v)} for k,v in files.items()},'storage_writes_enabled':persistent_data,'data_window':{'offset':16<<30,'bytes':16<<30} if persistent_data else None,'hardware_tested':False,'gpu_probe':f'gmu-l{gmu_stage}' if gmu_stage else 'smmu-l4' if gpu_smmu_probe else 'registers-l3' if gpu_register_probe else 'cx-power-l2' if gpu_power_probe else 'read-only-l1' if gpu_probe else None}
  out.with_suffix('.json').write_text(json.dumps(report,indent=2)+'\n');return report
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__)
@@ -52,4 +55,5 @@ if __name__=='__main__':
  p.add_argument('--gpu-smmu-probe',action='store_true',help='context setup/teardown while CM3 stays reset')
  p.add_argument('--gmu-stage',type=int,choices=[5,6,7,8,9,10,11,12,13,14],default=0,help='GMU firmware load (5) or bounded boot/reset (6)')
  p.add_argument('--ramdata-mb',type=int,choices=[2048,2560,3072],default=0,help='explicit experimental RAM Data cap; kernel clamps to half RAM')
- a=p.parse_args();print(json.dumps(package(a.source.resolve(),a.kernel.resolve(),a.out.resolve(),a.stage0.resolve() if a.stage0 else None,a.budget,a.epoch,a.gpu_probe,a.gpu_power_probe,a.gpu_register_probe,a.gpu_smmu_probe,a.gmu_stage,a.ramdata_mb),indent=2))
+ p.add_argument('--persistent-data',action='store_true',help='use explicitly deployed 16 GiB unixnu Data tail')
+ a=p.parse_args();print(json.dumps(package(a.source.resolve(),a.kernel.resolve(),a.out.resolve(),a.stage0.resolve() if a.stage0 else None,a.budget,a.epoch,a.gpu_probe,a.gpu_power_probe,a.gpu_register_probe,a.gpu_smmu_probe,a.gmu_stage,a.ramdata_mb,a.persistent_data),indent=2))

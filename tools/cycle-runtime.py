@@ -13,12 +13,14 @@ p.add_argument('--report',type=Path,required=True);p.add_argument('--budget',typ
 p.add_argument('--diagnostics',action='store_true',help='capture ps and screen once annsh is ready')
 p.add_argument('--boot-threads',action='store_true',help='capture SpringBoard threads after ps')
 p.add_argument('--diagnostics-after',type=int,default=0,help='wait this many seconds before ps/screenshot')
+p.add_argument('--persistent-data',action='store_true',help='explicitly authorize the already deployed unixnu tail Data for this round')
 a=p.parse_args()
 if not 1<=a.budget<=240:raise ValueError('budget must be 1..240 seconds')
 for artifact,stage in [(a.image,'runtime-ready'),(a.payload,'runtime-candidate')]:
  m=json.loads(artifact.with_suffix('.json').read_text())
- if artifact.stat().st_size>50<<20 or m['stage']!=stage or m.get('storage_writes_enabled') is not False:
+ if artifact.stat().st_size>50<<20 or m['stage']!=stage or m.get('storage_writes_enabled') is not a.persistent_data:
   raise ValueError('unexpected candidate stage or storage policy')
+ if a.persistent_data and (m.get('data_window')!={'offset':16<<30,'bytes':16<<30} or (stage=='runtime-candidate' and 'songyuan_persistent_data=1' not in m.get('cmdline','').split())):raise ValueError('unexpected Data window')
  if stage=='runtime-candidate' and m['budget_seconds']!=a.budget:raise ValueError('host budget differs from kernel return timer')
  if hashlib.sha256(artifact.read_bytes()).hexdigest()!=m['sha256']:raise ValueError('candidate hash changed')
 report=a.report;d=Device(report);result={'stage':'runtime-candidate','hardware_verified':False};reset=False
