@@ -1,0 +1,91 @@
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_01.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_01.inc
+index 0113085..2730522 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_01.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_01.inc
+@@ -702,18 +702,21 @@ smmu_translate(const struct gen8_smmu_ctx *c, uint64_t iova)
+ 	return (leaf & 0xfffffffff000ull) | (iova & 0xfffu);
+ }
+ 
+-static void
++static bool
+ smmu_ctx_down(struct gen8_smmu_ctx *c)
+ {
+-	if (!c->active || !gen8_smmu_va) {
+-		return;
+-	}
+-	/* Detach stream first so masters fault instead of bypassing translation. */
++	if (!c->active) return true;
++	if (!gen8_smmu_va) return false;
++	/* Keep ownership until detach, disable and TLB completion are proven. */
+ 	g8_wr(gen8_smmu_va, SMMU_S2CR(c->slot), SMMU_S2CR_FAULT);
+ 	g8_wr(gen8_smmu_va, SMMU_SMR(c->slot), 0);
+-	g8_wr(gen8_smmu_va, c->cb + 0x00u, 0);
+-	(void)smmu_tlb_sync(c, true);
+-	c->active = false;
++	g8_wr(gen8_smmu_va, c->cb, 0);
++	bool synced = smmu_tlb_sync(c, true);
++	bool detached = g8_rd(gen8_smmu_va, SMMU_S2CR(c->slot)) == SMMU_S2CR_FAULT &&
++	    g8_rd(gen8_smmu_va, SMMU_SMR(c->slot)) == 0 &&
++	    !(g8_rd(gen8_smmu_va, c->cb) & 1u);
++	if (synced && detached) c->active = false;
++	return !c->active;
+ }
+ 
+ static bool
+@@ -790,15 +793,16 @@ smmu_ctx_up(const char *who, struct gen8_smmu_ctx *c, const struct gen8_buf *buf
+ 	}
+ 	c->cb = (uint32_t)cb;
+ 
+-	/* Clean any stale stream/bank state from a previous run before programming. */
+-	uint32_t sctlr_was = g8_rd(gen8_smmu_va, c->cb);
+-	if (sctlr_was & 1u) {
+-		annibale_tl("adreno-gen8: %s bank %u was enabled (%08x): disabling stale bank\n", who, bank, sctlr_was);
+-		g8_wr(gen8_smmu_va, SMMU_S2CR(slot), SMMU_S2CR_FAULT);
+-		g8_wr(gen8_smmu_va, SMMU_SMR(slot), 0);
+-		g8_wr(gen8_smmu_va, c->cb, 0);
+-		(void)smmu_tlb_sync(c, true);
++	/* Never overwrite an inherited active bank or route. */
++	uint32_t inherited_smr = g8_rd(gen8_smmu_va, SMMU_SMR(slot));
++	uint32_t inherited_route = g8_rd(gen8_smmu_va, SMMU_S2CR(slot));
++	if (c->active || (g8_rd(gen8_smmu_va, c->cb) & 1u) ||
++	    (inherited_smr & (1u << 31)) || (inherited_route & (1u << 10))) {
++		annibale_tl("songyuan GPU: refusing inherited SMMU context/stream\n");
++		return false;
+ 	}
++	/* From the first register write, failure retains ownership for teardown. */
++	c->active = true;
+ 
+ 	/* Program bank registers in ArmSmmu4KProgramDisabledContext exact order */
+ 	uint32_t cbar = 0x1f300u;
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc
+index bff5793..60704bf 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc
+@@ -1166,8 +1166,12 @@ gen8_block_stop(void)
+ 		gmu_wr(GMU_HFI_CTRL_INIT, 0u);
+ 		gen8_gmu_up = false;
+ 	}
+-	smmu_ctx_down(&gpu_smmu);
+-	smmu_ctx_down(&gmu_smmu);
++	bool gpu_down = smmu_ctx_down(&gpu_smmu);
++	bool gmu_down = smmu_ctx_down(&gmu_smmu);
++	if (!gpu_down || !gmu_down) {
++		annibale_tl("songyuan GPU: SMMU teardown failed; retain power and memory\n");
++		return;
++	}
+ 	gen8_zap_up = false;
+ 	gen8_cx_collapse();
+ }
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
+index 1f56884..6f5b70f 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
+@@ -9,7 +9,7 @@ bool
+ songyuan_gpu_return_safe(void)
+ {
+ 	/* This stage must finish its rollback before returning to loader memory. */
+-	return !songyuan_gpu_power_owned;
++	return !songyuan_gpu_power_owned && !gmu_smmu.active && !gpu_smmu.active;
+ }
+ 
+ static bool

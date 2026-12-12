@@ -3,3 +3,4 @@
 0004-songyuan-cx-power-probe.patch
 0005-songyuan-gmu-firmware-bounds.patch
 0006-songyuan-gpu-register-probe.patch
+0007-songyuan-smmu-ownership.patch
