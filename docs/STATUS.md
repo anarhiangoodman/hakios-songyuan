@@ -46,6 +46,14 @@ SystemOS 挂载点修正版已通过新目录补丁应用、loader/用户态重�
 
 已根据本机 Android DT 和 sysfs 证据整理 SM8850 Adreno 840v2 后端：GPU 节点为 `qcom,kgsl-3d0@3d00000`，芯片 ID `0x44050a01`，固件命名沿用本机匹配的 `gen80200_*` 清单。新增 `0003-songyuan-a840v2-probe.patch`，把历史 A840v2 代码拆成小于 1200 行的片段并接入 XNU 文件清单；编译通过。
 
-当前只允许 `adreno=1 adreno_return=1` 的只读 L1 探针。它读取 cmd-db、GCC 状态和 GPUCC 识别信息，不主动打开时钟、不加载 GMU、不启用 DMA、不注册 Metal 服务；`adreno>1`、`gpu=1` 仍拒绝。A830 的多上下文接口尚未冒充为 A840v2 能力，提交、SMMU、GMU、cache/fence 和停机归还仍需逐项验证。
+初始补丁只允许 `adreno=1 adreno_return=1` 的只读 L1 探针。它读取 cmd-db、GCC 状态和 GPUCC 识别信息，不主动打开时钟、不加载 GMU、不启用 DMA、不注册 Metal 服务；`adreno>1`、`gpu=1` 仍拒绝。A830 的多上下文接口尚未冒充为 A840v2 能力，提交、SMMU、GMU、cache/fence 和停机归还仍需逐项验证。
 
 Android 侧已复核设备为 `songyuan` / `Adreno840v2`，频率表最高 1.2 GHz，DT 芯片 ID 与内核常量一致。新增 `--gpu-probe` 载荷选项和离线参数校验；随后完成一次限时 RAM 启动：L1 PASSED，GCC cfg_ahb=`0x08000001`，GPUCC cx_gdscr=`0x0222f801`，未开启 GMU/DMA。内核返回 loader（`returned 26357 0`），Android 重新枚举且根卷清单前后一致；未修改 unixnu、GPT 或持久化数据。
+
+## 6. CX 电源往返验证（2026-12-12）
+
+新增独立 `0004-songyuan-cx-power-probe.patch`。`adreno=2` 只测试 CX GDSC 上电与回滚，不执行历史 L2 的 GMU/SMMU 重置，不打开分支时钟，不加载固件，不启用 DMA。上电前要求继承电源域关闭且分支投票空闲；首次写入前标记所有权，回滚失败时返回 held reason 14，禁止将资源按普通返回释放。
+
+真机首轮上电 PASS（gdscr `0xfa22f800`、hw `0x82000202`），回滚 PASS（hw `0x2600000a`）；内核返回 `returned 26409 0`。设备已重新枚举为 Android，SHNGROOT 清单与启动前一致。仅证明 CX 电源循环，不能外推为 GMU、SMMU、提交或 Metal 已工作；高于 L2 的阶段继续关闭。
+
+离线检查包括新目录补丁应用、完整内核编译、载荷/APFS 契约检查和 10 项测试。新增实际探针 C 代码的 ASan/UBSan 故障注入，覆盖正常回滚、上电超时回滚、继承投票拒绝及回滚失败保留资源。下一阶段需验证本机固件、GMU/SMMU 停机与新 AnnibaleGPU 接口契约。
