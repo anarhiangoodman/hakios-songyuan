@@ -8,12 +8,16 @@ def sha(p):
  with p.open('rb') as f:
   for chunk in iter(lambda:f.read(1<<20),b''):h.update(chunk)
  return h.hexdigest()
-def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_probe=False,gpu_register_probe=False,gpu_smmu_probe=False,gmu_stage=0,ramdata_mb=0,persistent_data=False,setup_diagnostics=False,touch=False,touch_phase=0,touch_trace=False,touch_gpio=False,touch_dma_probe=False,separate_disks=False,cpus=1):
+def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_probe=False,gpu_register_probe=False,gpu_smmu_probe=False,gmu_stage=0,ramdata_mb=0,persistent_data=False,setup_diagnostics=False,touch=False,touch_phase=0,touch_trace=False,touch_gpio=False,touch_dma_probe=False,separate_disks=False,cpus=1,buttons=False,verbose_boot=False,touch_idle=False):
  if budget!=0 and not 10<=budget<=(900 if persistent_data else 240):raise ValueError('budget must be 10..240 seconds, or at most 900 for persistent Data')
  if separate_disks and not persistent_data:raise ValueError('separate disks require persistent Data')
  if cpus not in (1,8):raise ValueError('cpus must be 1 or explicitly requested 8')
  files={'kernel':kernel}
- cmd=f'bootcpu=7 cpus={cpus} ufs=2 ufs_native=0 -enable_kprintf_spam'
+ cmd=f'bootcpu=7 cpus={cpus} ufs=2 ufs_native=0'
+ if verbose_boot:cmd+=' -enable_kprintf_spam'
+ if buttons:cmd+=' songyuan_buttons=1'
+ if touch_idle and not touch:raise ValueError('touch idle requires touch enabled')
+ if touch_idle:cmd+=' touch_irq_idle=1'
  if budget:cmd+=f' loader_return_after={budget}'
  if setup_diagnostics:cmd+=' applog=1 applog_name=Setup,mobileactivationd,mdmd,profiled,dmd,securityd'
  if stage0:
@@ -58,7 +62,7 @@ def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_prob
  out.parent.mkdir(parents=True,exist_ok=True)
  subprocess.run(['python3',source/'xnuloader/mkpayload.py','-o',out,*[k+'='+str(v.resolve()) for k,v in files.items()],'--identity','v54','--exact-cmd',cmd,'--cmdline',cmd],check=True)
  if out.stat().st_size>50<<20:raise ValueError('payload exceeds 50 MiB host budget')
- report={'cpus':cpus,'stage':'runtime-candidate','identity':'v54','sha256':sha(out),'bytes':out.stat().st_size,'budget_seconds':budget,'cmdline':cmd,'components':{k:{'bytes':v.stat().st_size,'sha256':sha(v)} for k,v in files.items()},'storage_writes_enabled':persistent_data,'data_window':{'offset':0 if separate_disks else 16<<30,'bytes':32<<30 if separate_disks else 16<<30} if persistent_data else None,'separate_disks':separate_disks,'hardware_tested':False,'touch_enabled':touch,'gpu_probe':f'gmu-l{gmu_stage}' if gmu_stage else 'smmu-l4' if gpu_smmu_probe else 'registers-l3' if gpu_register_probe else 'cx-power-l2' if gpu_power_probe else 'read-only-l1' if gpu_probe else None}
+ report={'touch_irq_idle':touch_idle,'buttons_enabled':buttons,'verbose_boot':verbose_boot,'cpus':cpus,'stage':'runtime-candidate','identity':'v54','sha256':sha(out),'bytes':out.stat().st_size,'budget_seconds':budget,'cmdline':cmd,'components':{k:{'bytes':v.stat().st_size,'sha256':sha(v)} for k,v in files.items()},'storage_writes_enabled':persistent_data,'data_window':{'offset':0 if separate_disks else 16<<30,'bytes':32<<30 if separate_disks else 16<<30} if persistent_data else None,'separate_disks':separate_disks,'hardware_tested':False,'touch_enabled':touch,'gpu_probe':f'gmu-l{gmu_stage}' if gmu_stage else 'smmu-l4' if gpu_smmu_probe else 'registers-l3' if gpu_register_probe else 'cx-power-l2' if gpu_power_probe else 'read-only-l1' if gpu_probe else None}
  out.with_suffix('.json').write_text(json.dumps(report,indent=2)+'\n');return report
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__)
@@ -77,6 +81,9 @@ if __name__=='__main__':
  p.add_argument('--touch-gpio',action='store_true',help='diagnostic software SPI without GPI/SMMU DMA')
  p.add_argument('--touch-trace',action='store_true',help='pause/log first SPI transfer for bounded live diagnostics')
  p.add_argument('--touch-phase',type=int,choices=range(1,15),default=0,help='stop touch worker before this initialization phase; no device reset')
+ p.add_argument('--touch-idle',action='store_true',help='IRQ-gated software SPI idle polling candidate')
+ p.add_argument('--buttons',action='store_true',help='explicit songyuan PMK8850 read-only power/resin input candidate')
+ p.add_argument('--verbose-boot',action='store_true',help='enable verbose kernel printing for a diagnostic run')
  p.add_argument('--cpus',type=int,choices=[1,8],default=1,help='CPU count; 8 is explicit SMP test')
  p.add_argument('--touch',action='store_true',help='opt in to songyuan FocalTech candidate with verified PRAM helper')
- a=p.parse_args();print(json.dumps(package(a.source.resolve(),a.kernel.resolve(),a.out.resolve(),a.stage0.resolve() if a.stage0 else None,a.budget,a.epoch,a.gpu_probe,a.gpu_power_probe,a.gpu_register_probe,a.gpu_smmu_probe,a.gmu_stage,a.ramdata_mb,a.persistent_data,a.setup_diagnostics,a.touch,a.touch_phase,a.touch_trace,a.touch_gpio,a.touch_dma_probe,a.separate_disks,a.cpus),indent=2))
+ a=p.parse_args();print(json.dumps(package(a.source.resolve(),a.kernel.resolve(),a.out.resolve(),a.stage0.resolve() if a.stage0 else None,a.budget,a.epoch,a.gpu_probe,a.gpu_power_probe,a.gpu_register_probe,a.gpu_smmu_probe,a.gmu_stage,a.ramdata_mb,a.persistent_data,a.setup_diagnostics,a.touch,a.touch_phase,a.touch_trace,a.touch_gpio,a.touch_dma_probe,a.separate_disks,a.cpus,a.buttons,a.verbose_boot,a.touch_idle),indent=2))

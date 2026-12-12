@@ -93,6 +93,9 @@ def validate(userland,stage0,payload=None):
         for token in required:
             if token not in cmd:raise ValueError('missing boot contract: '+token)
         if any(token.startswith(('adreno8=','touchscreen=','pcie=')) for token in cmd):raise ValueError('unverified peripheral enabled')
+        if [t for t in cmd if t.startswith('touch_irq_idle=')]!=(['touch_irq_idle=1'] if meta.get('touch_irq_idle',False) else []):raise ValueError('touch idle differs from manifest')
+        if [t for t in cmd if t.startswith('songyuan_buttons=')]!=(['songyuan_buttons=1'] if meta.get('buttons_enabled',False) else []):raise ValueError('button arguments differ from manifest')
+        if 'verbose_boot' in meta and ('-enable_kprintf_spam' in cmd)!=meta['verbose_boot']:raise ValueError('verbose boot differs from manifest')
         touches=[token for token in cmd if token.startswith('songyuantouch=')]
         enabled=meta.get('touch_enabled',False)
         if touches!=(['songyuantouch=1'] if enabled else []):raise ValueError('touch arguments differ from manifest')

@@ -16,6 +16,7 @@ class Touch(unittest.TestCase):
   subprocess.run([self.d/'test'],check=True)
  def test_reports(self):
   a=self.source.index('struct sy_contact');b=self.source.index('\nstatic void\nsongyuan_touch_thread',a)
+  parser=self.source[a:self.source.index('\n/* Level-low IRQ',a)]+self.source[self.source.index('static void\nsy_touch_report',a):b]
   self.compile_run('''
 #define SY_FTS_MAX_TOUCHES 10
 #define SY_MAX_X 1200u
@@ -25,7 +26,7 @@ class Touch(unittest.TestCase):
 #define ANNIBALE_TOUCH_UP 3
 static unsigned events,kind,finger,x,y;
 static void annibale_touch_post(unsigned k,unsigned f,unsigned a,unsigned b){events++;kind=k;finger=f;x=a;y=b;}
-'''+self.source[a:b]+'''
+'''+parser+'''
 int main(void){struct sy_contact c[10]={0};uint8_t r[84]={0};
  r[1]=0x21;r[4]=4;r[5]=175;r[6]=10;r[7]=47;sy_touch_report(c,r);
  assert(events==1 && kind==1 && x==65535 && y==65535 && c[0].down);

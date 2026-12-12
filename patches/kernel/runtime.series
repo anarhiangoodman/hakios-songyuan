@@ -26,3 +26,6 @@
 0027-songyuan-apfs-mapping-intervals.patch
 0028-songyuan-touch-poll-yield.patch
 0029-songyuan-revert-equivalent-poll-delay.patch
+0030-songyuan-pmk8850-buttons.patch
+0031-songyuan-gpu-stop-diagnostics.patch
+0032-songyuan-touch-idle-poll.patch

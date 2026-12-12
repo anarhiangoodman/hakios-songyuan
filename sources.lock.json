@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "4b2bcf4bb203f26570585a8ad35f505f9bcd6712",
+      "commit": "79f3bc379612888600c99dc7cdd40319fc5ec3a1",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -126,13 +126,25 @@
         {
           "file": "0029-songyuan-revert-equivalent-poll-delay.patch",
           "sha256": "94a8b742f76018eb02b9160421fa40c968340907b8000d353f87debb66f11c05"
+        },
+        {
+          "file": "0030-songyuan-pmk8850-buttons.patch",
+          "sha256": "2a632c13b0893dd093b78f5611251fc85b70e0a98b38c82783d9a1874256658c"
+        },
+        {
+          "file": "0031-songyuan-gpu-stop-diagnostics.patch",
+          "sha256": "26b16d262a0c2d3c257ad233ddcebd3fc85b35f8d470878091f9efa927eaf3ed"
+        },
+        {
+          "file": "0032-songyuan-touch-idle-poll.patch",
+          "sha256": "c2c6e0724a533b1870c5b87190d1656c866c9ba3cd133ec62821cee1ffd04167"
         }
       ]
     },
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "0f7ea52ff72155377bd9535cdc5bb314bb3f92fb",
+      "commit": "5f958914412de900c39620dc3d992d740299f658",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,
@@ -148,6 +160,10 @@
         {
           "file": "0003-songyuan-keychain-owner.patch",
           "sha256": "64458c138b2b28bf7e01ba7bd6bc9f2e8c313f05b778d5cf9e6eab0ce0d29ae5"
+        },
+        {
+          "file": "0004-songyuan-setup-services-prefs.patch",
+          "sha256": "dc6b2c47214dcd22d513204833b962fbcb28e04c26d0c2e586af9258c0440494"
         }
       ]
     },
