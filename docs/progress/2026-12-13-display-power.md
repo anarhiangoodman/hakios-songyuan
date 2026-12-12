@@ -1,0 +1,39 @@
+# 桌面后的显示、壁纸与空闲负载
+
+## 1. 已验证与本轮边界
+
+用户确认真实触控操作及电源键锁屏、唤醒正常，记录为本机用户实测；多指边界和长期稳定性尚未量化。用户报告画面刷新明显偏低、主屏无壁纸，静置发热比上一版下降但仍明显温热。本轮继续按图形与显示、电池温控、TrollStore、声音触感、无线的顺序推进，不把 K90 的实测表直接作为本机支持表。
+
+## 2. 刷新节拍与本机显示控制器
+
+当前已上机载荷没有 fb_hz/fb_ca_hz，MiniIOMobileFramebuffer 默认按 60 Hz 节拍运行。新增 --display-hz 60/120，成对设置帧提交节拍和 CoreAnimation 刷新间隔，清单与离线校验严格匹配。120 Hz 候选只改变软件节拍，不宣称改变面板物理模式或达到 120 fps；需测真实交互帧间隔、GPU 编码与提交等待及面板锁存。
+
+[K90 的同版本实测基线](https://github.com/iola1999/hackios-redmi-k90-annibale/blob/main/docs/analysis/2026-12-09-ui-gestures-120hz-baseline.md)区分桌面、资源库、通知栏和控制中心，并同时观察跟手和松手动画，本机后续采用同口径。本机原厂设备树 MDSS 位于 0x09800000，DSI0 位于 0x09ac0000、INTF 为 0x0998f000；K90 翻页源码使用 0x0ae00000，不能直接开启 fb_flip=2。当前仍为启动帧缓冲路径，显示活动查询没有本机硬件锁存统计，不能由帧计数冒充物理刷新率。
+
+## 3. 壁纸链路证据
+
+PosterBoard 正常存在，PRBPosterExtensionDataStore/61 的目录和数据库校验已成功，不能称整个存储缺失。SpringBoard 壁纸层树及快照 UIImageView 均无内容，未观察到 MercuryPosterExtension 进程。接下来定位原生配置选择、扩展注册/启动与快照链；不能将色块背景当作原生壁纸修复，也不能仅凭扩展尚未出现就修改着色器。
+
+旧 lsprobe 只统计应用容器，遗漏本机实际打开的 mobile/Library/Application Support 共享存储。userland 64479a0 增加共享版本、扩展目录计数与数据库尺寸，只读观察。新 helper 包含 lsprobe 和 anntouch，两者不会在启动时自动运行。尝试在线推送诊断工具被 loader 命令白名单拒绝，未放宽权限或重试绕过。
+
+## 4. SMC 枚举造成的空闲 CPU 负载
+
+PerfPowerServices 的一条低优先级线程持续占用接近一个 CPU；三秒采样 2351 次，其中 2253 次在用户态。热点符号映射到 PowerlogLiteOperators 循环调用 libSMC 的 SMCGetKeyFromIndex。对本机 23G90 反汇编确认：SMC 操作 8 使用命令偏移 0x2a，状态偏移 0x28；返回 0xb8 才映射为 -4 并退出枚举，其他非零状态映射为 -3，调用方继续递增索引。
+
+原 AnnibaleSMC 对所有键操作均返回 0x84，因此空表永不结束。kernel a36e789 将操作 8 返回值改为 0xb8，其余缺失键仍返回 0x84，没有伪造任何传感器数据。主机测试验证空表首个请求即可结束、其他 255 个命令保持原语义；完整 31 项测试、内核构建和候选离线校验通过。尚未真机验证 CPU/温度下降；sharingd 同样有显著累计 CPU 消耗，需继续排查，不能称待机功耗已修复。
+
+## 5. 本轮切换与恢复阻塞
+
+候选 local/images/payload-songyuan-display120-smc.bin 包含 SMC 修正、120 Hz 软件节拍与显示诊断 helper，保留已通过的触控及按键。尝试有序停止现运行内核后返回 returned-held，device 14（GPU）释放失败，未 stage 新候选、未发 reset。按工作约定停止设备命令并请求用户手动返回 Android。GPU 精确失败阶段未从本次 loader 返回摘要取得，仍不能宣告归还修复。
+
+## 6. Dodge 对照与后续顺序
+
+新增参考 [hakios_devices_dodge](https://github.com/wuxianlin/hakios_devices_dodge)，固定研究提交 a13be6fe2fc40fbb902229fea040fef010f9b9d7。其 README 描述 SM8750/Adreno830、iOS16.5 的 GL/Mesa 路线及 WCN7850 loader MHI 租约交接；本机是 SM8850/A840v2、23G90 原生 Metal，先比对通用生命周期修复及实际设备标识，不直接套 adreno8=23 gl=1 或 peach 固件。
+
+| 顺序 | 验收项 | 当前边界 |
+| --- | --- | --- |
+| 1 | 原生壁纸、桌面/资源库帧率、通知栏/控制中心合成 | 桌面图标已显示；软件节拍候选未上机，MDSS 翻页待本机移植 |
+| 2 | 空闲 CPU、温度、充电/电量、动态调频 | SMC 枚举候选已编译；电池温度返回无效占位，不能据此判断安全温度 |
+| 3 | TrollStore 安装并启动测试应用 | 仓库已固定，安装器与应用执行尚未验收 |
+| 4 | 双扬声器、音量、麦克风、触觉 | 需逐项核对本机 codec、功放、DSP 与 PMIC/马达证据 |
+| 5 | Wi-Fi 重连、SIM 注册、后续通信 | 先核对实际无线芯片、PCIe/MHI、固件和校准数据，再启用设备路径 |

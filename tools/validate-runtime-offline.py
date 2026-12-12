@@ -51,6 +51,8 @@ def validate(userland,stage0,payload=None):
     if read('/etc/rc').strip()!=expected_rc:raise ValueError('unexpected launchd entry')
     for name,digest in manifest.get('metal',{}).items():
         if hashlib.sha256(read('/'+name)).hexdigest()!=digest:raise ValueError('Metal component digest mismatch')
+    for name,digest in manifest.get('display_diagnostics',{}).items():
+        if hashlib.sha256(read('/'+name)).hexdigest()!=digest:raise ValueError('diagnostic hash mismatch')
     if b'/annibale/lib/libannibale-sb26.dylib' not in read('/etc/inject.conf'):raise ValueError('missing inject configuration')
     skeleton=read('/etc/var.skel')
     if not skeleton or len(skeleton)>=131072:raise ValueError('invalid RAM Data skeleton size')
@@ -86,6 +88,9 @@ def validate(userland,stage0,payload=None):
         if meta.get('storage_writes_enabled') is not persistent:raise ValueError('write policy differs from boot arguments')
         if persistent and (not manifest.get('persistent_data_capable') or meta.get('data_window')!=({'offset':0,'bytes':32<<30} if meta.get('separate_disks') else {'offset':16<<30,'bytes':16<<30})):raise ValueError('invalid persistent Data contract')
         if not meta['budget_seconds'] and any(t.startswith('loader_return_after=') for t in cmd):raise ValueError('live payload contains return timer')
+        if 'display_hz' in meta:
+            hz=meta['display_hz']
+            if hz not in (60,120) or [t for t in cmd if t.startswith(('fb_hz=','fb_ca_hz='))]!=[f'fb_hz={hz}',f'fb_ca_hz={hz}']:raise ValueError('display pacing differs from manifest')
         cpus=meta.get('cpus',1)
         if cpus not in (1,8) or [t for t in cmd if t.startswith('cpus=')]!=[f'cpus={cpus}']:raise ValueError('CPU arguments differ from declared count')
         required=['bootcpu=7',f'cpus={cpus}','ufs=2','ufs_native=0','root_apfs=ufs_root_os']

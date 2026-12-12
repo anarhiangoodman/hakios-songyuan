@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "79f3bc379612888600c99dc7cdd40319fc5ec3a1",
+      "commit": "a36e78929aacabb98425aad4d5466b8e2a7a567d",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -138,13 +138,17 @@
         {
           "file": "0032-songyuan-touch-idle-poll.patch",
           "sha256": "c2c6e0724a533b1870c5b87190d1656c866c9ba3cd133ec62821cee1ffd04167"
+        },
+        {
+          "file": "0033-songyuan-smc-index-end.patch",
+          "sha256": "dca1a60983b0f366a45fb0c56fc8b375155d64c67aed357d7e7a2b42c03ed35d"
         }
       ]
     },
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "5f958914412de900c39620dc3d992d740299f658",
+      "commit": "64479a042158648f2871b226726adfad5dc0ef4f",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,
@@ -164,6 +168,10 @@
         {
           "file": "0004-songyuan-setup-services-prefs.patch",
           "sha256": "dc6b2c47214dcd22d513204833b962fbcb28e04c26d0c2e586af9258c0440494"
+        },
+        {
+          "file": "0005-songyuan-shared-poster-store-probe.patch",
+          "sha256": "4ff2a34c1a4d3e05796deaeb3aa5d763932a83aab606feae2d9c6d6fdf353410"
         }
       ]
     },
