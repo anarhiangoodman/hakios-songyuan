@@ -1,0 +1,93 @@
+diff --git a/xnu/files/bsd/miscfs/apfs/apfs.h b/xnu/files/bsd/miscfs/apfs/apfs.h
+index 6239845..9c56791 100644
+--- a/xnu/files/bsd/miscfs/apfs/apfs.h
++++ b/xnu/files/bsd/miscfs/apfs/apfs.h
+@@ -289,7 +289,8 @@ void apfs_unlock_exclusive(struct apfs_mount *am);
+  */
+ struct apfs_wtx *apfs_wtx_of(struct apfs_mount *am);
+ daddr64_t apfs_wdevblock(struct apfs_mount *am, uint64_t addr, uint64_t in);
+-void apfs_wmap_add(struct apfs_mount *am, uint64_t addr, uint64_t blocks, uint64_t id, uint64_t off);
++int apfs_wmap_reserve(struct apfs_mount *am);
++int apfs_wmap_add(struct apfs_mount *am, uint64_t addr, uint64_t blocks, uint64_t id, uint64_t off);
+ void apfs_wio_start(struct apfs_mount *am, buf_t bp);
+ void apfs_wdirty(struct apfs_mount *am, bool here);
+ void apfs_wnote(struct apfs_mount *am, uint64_t id);
+diff --git a/xnu/files/bsd/miscfs/apfs/apfs_vfsops_write.inc b/xnu/files/bsd/miscfs/apfs/apfs_vfsops_write.inc
+index 036f9b3..792f354 100644
+--- a/xnu/files/bsd/miscfs/apfs/apfs_vfsops_write.inc
++++ b/xnu/files/bsd/miscfs/apfs/apfs_vfsops_write.inc
+@@ -149,8 +149,8 @@ apfs_wdevblock(struct apfs_mount *am, uint64_t addr, uint64_t in)
+ }
+ 
+ /* A mapping vnop_blockmap gave for writing; with the exclusive lock held. */
+-void
+-apfs_wmap_add(struct apfs_mount *am, uint64_t addr, uint64_t blocks, uint64_t id, uint64_t off)
++int
++apfs_wmap_reserve(struct apfs_mount *am)
+ {
+ 	struct apfs_wmount *wm = am->am_w;
+ 	uint64_t deadline;
+@@ -160,10 +160,21 @@ apfs_wmap_add(struct apfs_mount *am, uint64_t addr, uint64_t blocks, uint64_t id
+ 	while (wm->wm_nmap == APFS_WMAP_MAX) {
+ 		if (lck_spin_sleep_deadline(&wm->wm_spin, LCK_SLEEP_DEFAULT, (event_t)&wm->wm_nmap,
+ 		    THREAD_UNINT, deadline) == THREAD_TIMED_OUT && wm->wm_nmap == APFS_WMAP_MAX) {
+-			wm->wm_map[0] = wm->wm_map[--wm->wm_nmap];      /* never sent: forgotten */
+ 			wm->wm_slow_drains++;
++			lck_spin_unlock(&wm->wm_spin);
++			return EBUSY; /* retain all unsent mappings */
+ 		}
+ 	}
++	lck_spin_unlock(&wm->wm_spin);
++	return 0;
++}
++
++int
++apfs_wmap_add(struct apfs_mount *am, uint64_t addr, uint64_t blocks, uint64_t id, uint64_t off)
++{
++	struct apfs_wmount *wm = am->am_w;
++	lck_spin_lock(&wm->wm_spin);
++	if (wm->wm_nmap >= APFS_WMAP_MAX) { lck_spin_unlock(&wm->wm_spin); return EBUSY; }
+ 	wm->wm_map[wm->wm_nmap].addr = addr;
+ 	wm->wm_map[wm->wm_nmap].end = addr + blocks;
+ 	wm->wm_map[wm->wm_nmap].left = blocks;
+@@ -172,6 +183,7 @@ apfs_wmap_add(struct apfs_mount *am, uint64_t addr, uint64_t blocks, uint64_t id
+ 	wm->wm_nmap++;
+ 	wm->wm_data_dirty = true;
+ 	lck_spin_unlock(&wm->wm_spin);
++	return 0;
+ }
+ 
+ bool
+diff --git a/xnu/files/bsd/miscfs/apfs/apfs_vnops_write.inc b/xnu/files/bsd/miscfs/apfs/apfs_vnops_write.inc
+index 14e63e6..563cdc8 100644
+--- a/xnu/files/bsd/miscfs/apfs/apfs_vnops_write.inc
++++ b/xnu/files/bsd/miscfs/apfs/apfs_vnops_write.inc
+@@ -270,21 +270,24 @@ apfs_vnop_blockmap(struct vnop_blockmap_args *ap)
+ 		return ENOTSUP;
+ 	}
+ 	if (ap->a_flags & VNODE_WRITE) {
++		uint64_t request = MIN((uint64_t)ap->a_size, (uint64_t)PAGE_SIZE_64 - (off & (PAGE_SIZE_64-1)));
+ 		bool grew = false;
+ 
+ 		apfs_lock_exclusive(am);
+-		error = apfs_w_map(w, an->an_id, off, ap->a_size, false, &phys, &run);
++		error = apfs_wmap_reserve(am); /* before allocating: no untracked new extent on failure */
++		if (error == 0) error = apfs_w_map(w, an->an_id, off, request, false, &phys, &run);
+ 		if (error == 0 && phys == 0) {
+-			error = apfs_w_map(w, an->an_id, off, ap->a_size, true, &phys, &run);
++			error = apfs_w_map(w, an->an_id, off, request, true, &phys, &run);
+ 			grew = error == 0;
+ 		}
+ 		if (error == 0 && phys != 0) {
+-			apfs_wmap_add(am, phys, (MIN(run, (uint64_t)ap->a_size) + off % bs + bs - 1) / bs, an->an_id, off);
++			error = apfs_wmap_add(am, phys, (MIN(run, request) + off % bs + bs - 1) / bs, an->an_id, off);
+ 		}
+-		if (grew) {             /* after apfs_wmap_add: no checkpoint names the blocks before they are sent */
++		if (grew && error == 0) {             /* after apfs_wmap_add: no checkpoint names the blocks before they are sent */
+ 			apfs_node_refresh(am, an);
+ 			apfs_wdirty(am, false);
+ 		}
++		run = MIN(run, request);
+ 		apfs_unlock_exclusive(am);
+ 	} else {
+ 		struct apfs_extent e;

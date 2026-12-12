@@ -133,3 +133,7 @@ SpringBoard 线程诊断轮已获取主线程与工作线程回溯，主线程�
 ## 23. SpringBoard 接管屏幕与 Setup 白屏（2026-12-12）
 
 Keychains 权限修复后，同轮日志确认 SpringBoard 完成启动、成为屏幕 owner 并移除 BootUI。用户照片出现状态栏和 Home 指示条，但主体白屏；进程清单有 Setup，尚无桌面图标，不能验收桌面。Setup 主线程在运行循环，另有 DeviceManagement/Catalyst 的中断回调日志等待；还需查清设置向导场景。APFS 统计累计 17 次慢速排空/提交失败，存在少量 blockmap 范围未送出，不得将数据写回视为已修复。最后一次 ps 命令 USB 超时，停止写入与复位尝试，保留原始证据于 local/rounds/songyuan-keychain-owner。
+
+## 24. 离线 APFS 与 Setup 审计（2026-12-12）
+
+本轮无设备访问。0017 限制写 blockmap 登记到 VM 页边界，满表预留失败返回 EBUSY 而不再忘记未完成记录；完整内核编译、15 项主机测试及 payload 离线契约检查通过，尚未上机确认写回超时消失。Setup 动态启动未被 LaunchDaemon 日志覆盖，新增 --setup-diagnostics 定向接入现有 exec 日志能力；白屏根因仍待场景错误和服务回溯闭环。三个源码副本可离线导出，明确区分已应用 kernel/userland 补丁与尚未移植/编译的 TrollStore；触控继续关闭，完整 Metal、120 Hz 未验收。详见 [离线审计](analysis/OFFLINE-SETUP-APFS.md)。

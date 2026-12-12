@@ -12,6 +12,8 @@
 
 新基线的复现入口见 [运行态构建](docs/BUILD-RUNTIME.md)，详情见 [运行态阶段记录](docs/progress/2026-12-12-runtime-candidate.md)。
 
+Setup 白屏、APFS 写回及三个源码仓库的最新离线核对见 [离线审计](docs/analysis/OFFLINE-SETUP-APFS.md)。
+
 当前事实集中在 [进度表](docs/STATUS.md)，下一步见 [移植计划](docs/plan/PORTING.md)，调试入口见 [实时调试](docs/DEBUGGING.md)。
 
 ## 2. 保留现有分区

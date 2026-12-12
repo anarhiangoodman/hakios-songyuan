@@ -50,7 +50,12 @@
     "storage": {
       "native_ufs_hc": "0x01d84000",
       "native_driver_enabled": false,
-      "root_windows": "compiled-not-hardware-tested"
+      "root_windows": "hardware-tested-read-only-os-systemos",
+      "persistent_data": {
+        "offset_bytes": 17179869184,
+        "capacity_bytes": 17179869184,
+        "status": "deployed-persistence-tested-writeback-timeouts-under-investigation"
+      }
     },
     "touch": {
       "family": "FocalTech",
@@ -69,7 +74,7 @@
     "gpu": {
       "family": "Adreno 840v2",
       "k90_a830_enabled": false,
-      "status": "a840v2-cx-power-roundtrip-hardware-tested-dma-disabled",
+      "status": "native-metal-blit-readback-and-backboard-composition-tested-full-compatibility-unverified",
       "chip_id": "0x44050a01",
       "maximum_android_frequency_hz": 1200000000
     },
