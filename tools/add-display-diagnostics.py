@@ -9,7 +9,7 @@ def digest(path):
   for block in iter(lambda:f.read(1<<20),b''):h.update(block)
  return h.hexdigest()
 
-def build(source,userland,out):
+def build(source,userland,out,poster_library=False):
  m=json.loads((source/'manifest.json').read_text())
  if out.exists() or m['persistent_data'] or m['root_rewritten']:raise ValueError('new RAM-only output required')
  for name in ['boot.apfs','helper.apfs']:
@@ -19,10 +19,17 @@ def build(source,userland,out):
   if subprocess.check_output(['lipo','-archs',str(binary)],text=True).strip()!='arm64e':raise ValueError('requires compiled arm64e diagnostic')
   subprocess.run(['codesign','--verify',str(binary)],check=True)
  out.mkdir(parents=True);shutil.copy2(source/'boot.apfs',out/'boot.apfs');shutil.copytree(source/'helper',out/'helper')
+ if poster_library:
+  library=userland/'userland/obj/libannibale-sb26.dylib'
+  if subprocess.check_output(['lipo','-archs',str(library)],text=True).strip()!='arm64e':raise ValueError('requires arm64e poster library')
+  subprocess.run(['codesign','--verify',str(library)],check=True)
+  shutil.copy2(library,out/'helper/lib/libannibale-sb26.dylib')
+  m['poster_recovery_capable']=True
  m['display_diagnostics']={}
  for name,binary in binaries.items():
   target=out/'helper/bin'/name;shutil.copy2(binary,target)
   m['display_diagnostics']['bin/'+name]=digest(target)
+ if poster_library:m['display_diagnostics']['lib/libannibale-sb26.dylib']=digest(out/'helper/lib/libannibale-sb26.dylib')
  # No rc/jobs changes: diagnostics and synthetic gestures run only on explicit request.
  subprocess.run(['python3',str(userland/'tools/apfs/mkapfs.py'),'-z','--plain','fw','-o',str(out/'helper.apfs'),'Songyuan='+str(out/'helper')],check=True)
  image=out/'helper.apfs'
@@ -33,4 +40,5 @@ def build(source,userland,out):
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__)
  for name in ['source','userland','out']:p.add_argument('--'+name,type=Path,required=True)
- a=p.parse_args();build(a.source.resolve(),a.userland.resolve(),a.out.resolve())
+ p.add_argument('--poster-library',action='store_true',help='include the explicitly gated 23G90 native extension recovery candidate')
+ a=p.parse_args();build(a.source.resolve(),a.userland.resolve(),a.out.resolve(),a.poster_library)

@@ -37,3 +37,9 @@ PerfPowerServices 的一条低优先级线程持续占用接近一个 CPU；三�
 | 3 | TrollStore 安装并启动测试应用 | 仓库已固定，安装器与应用执行尚未验收 |
 | 4 | 双扬声器、音量、麦克风、触觉 | 需逐项核对本机 codec、功放、DSP 与 PMIC/马达证据 |
 | 5 | Wi-Fi 重连、SIM 注册、后续通信 | 先核对实际无线芯片、PCIe/MHI、固件和校准数据，再启用设备路径 |
+
+## 7. 用户补充参考与壁纸初始化候选
+
+已核对用户补充的 dodge、xuanwu、pudding、data-a-live、UniXNU-myron 和 NativeAdreno-myron 的指定源码范围，固定提交和适用边界见 [图形参考核对](../analysis/GRAPHICS-REFERENCES.md)。pudding/data-a-live 证实 0xd0000000 为 DPU13 版本编码，实际 MDSS 基址与本机同为 0x09800000。NativeAdreno-myron 明确针对 A740，不作为 A840v2 的寄存器来源。
+
+已编译 userland 17b4b07 的显式原生 PosterBoard 扩展提供者重试候选，并打包 local/images/payload-songyuan-poster120-smc.bin。仅对 23G90 且 knownExtensions 为空时走原生 provider/update 路径，限制次数，不使用 xuanwu 的固定 ivar 锁偏移或临时背景覆盖。尚未真机验证，不能宣称壁纸修复。此前的 GPU returned-held 恢复边界继续有效。

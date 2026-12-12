@@ -88,6 +88,8 @@ def validate(userland,stage0,payload=None):
         if meta.get('storage_writes_enabled') is not persistent:raise ValueError('write policy differs from boot arguments')
         if persistent and (not manifest.get('persistent_data_capable') or meta.get('data_window')!=({'offset':0,'bytes':32<<30} if meta.get('separate_disks') else {'offset':16<<30,'bytes':16<<30})):raise ValueError('invalid persistent Data contract')
         if not meta['budget_seconds'] and any(t.startswith('loader_return_after=') for t in cmd):raise ValueError('live payload contains return timer')
+        recovery=meta.get('poster_recovery',False)
+        if [t for t in cmd if t.startswith('songyuan_poster_recover=')]!=(['songyuan_poster_recover=1'] if recovery else []) or (recovery and not manifest.get('poster_recovery_capable')):raise ValueError('poster recovery differs from helper/manifest')
         if 'display_hz' in meta:
             hz=meta['display_hz']
             if hz not in (60,120) or [t for t in cmd if t.startswith(('fb_hz=','fb_ca_hz='))]!=[f'fb_hz={hz}',f'fb_ca_hz={hz}']:raise ValueError('display pacing differs from manifest')
