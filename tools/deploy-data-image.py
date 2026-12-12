@@ -44,7 +44,7 @@ def deploy(a):
  result={'offset':SIZE,'bytes':SIZE,'sha256':want,'root_before':before,'write_started':True,'verified':False}
  a.report.write_text(json.dumps(result,indent=2)+'\n')
  with a.image.open('rb') as f:
-  subprocess.run(['adb','-s',serial,'exec-out','su','-c','dd of=/dev/block/by-name/unixnu bs=1048576 seek=16384 count=17179869184 iflag=count_bytes conv=notrunc,fsync && sync'],stdin=f,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=600)
+  subprocess.run(['adb','-s',serial,'exec-in','su','-c','dd of=/dev/block/by-name/unixnu bs=1048576 seek=16384 count=17179869184 iflag=count_bytes conv=notrunc,fsync && sync'],stdin=f,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=600)
  result['readback_sha256']=tail_hash(serial)
  result['root_unchanged']=root.inspect(d)==before
  result['verified']=result['readback_sha256']==want and result['root_unchanged']
