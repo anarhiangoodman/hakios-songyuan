@@ -15,6 +15,8 @@ p.add_argument('--boot-threads',action='store_true',help='capture SpringBoard th
 p.add_argument('--sample-every',type=int,default=0,help='repeat ps/thread diagnostics at a bounded interval (at least 90 seconds)')
 p.add_argument('--diagnostics-after',type=int,default=0,help='wait this many seconds before ps/screenshot')
 p.add_argument('--persistent-data',action='store_true',help='explicitly authorize the already deployed unixnu tail Data for this round')
+p.add_argument('--keep-loader',action='store_true',help='leave cleanly returned kernel in resident loader')
+p.add_argument('--resume-from',type=Path,help='prior successful keep-loader report directory')
 a=p.parse_args()
 if not 1<=a.budget<=(900 if a.persistent_data else 240):raise ValueError('unexpected runtime budget')
 if a.sample_every and a.sample_every<90:raise ValueError('sampling interval must be at least 90 seconds')
@@ -27,11 +29,19 @@ for artifact,stage in [(a.image,'runtime-ready'),(a.payload,'runtime-candidate')
  if hashlib.sha256(artifact.read_bytes()).hexdigest()!=m['sha256']:raise ValueError('candidate hash changed')
 report=a.report;d=Device(report);result={'stage':'runtime-candidate','hardware_verified':False};reset=False
 try:
- before=r.inspect(d);(report/'root-before.json').write_text(json.dumps(before,indent=2))
- serial=os.environ['ANDROID_SERIAL'];d.adb('reboot','bootloader')
- c.wait_for(lambda:serial+'\t' in d.run(['fastboot','devices']),60,'no Android Fastboot')
- d.run(['fastboot','-s',serial,'boot',str(a.image.resolve())],timeout=40)
- c.wait_for(lambda:'xnuloader\t' in d.run(['fastboot','devices']),60,'no RAM loader')
+ image_sha=hashlib.sha256(a.image.read_bytes()).hexdigest();result['image_sha256']=image_sha
+ if a.resume_from:
+  previous=json.loads((a.resume_from/'result.json').read_text())
+  if previous.get('left')!='xnuloader' or previous.get('image_sha256')!=image_sha or not previous.get('resources_released'):raise ValueError('prior loader session not reusable')
+  before=json.loads((a.resume_from/'root-before.json').read_text());result['root_preflight_inherited']=True
+  if d.getvar('result')!=previous['loader_result']:raise ValueError('resident loader state changed')
+ else:
+  before=r.inspect(d)
+  serial=os.environ['ANDROID_SERIAL'];d.adb('reboot','bootloader')
+  c.wait_for(lambda:serial+'\t' in d.run(['fastboot','devices']),60,'no Android Fastboot')
+  d.run(['fastboot','-s',serial,'boot',str(a.image.resolve())],timeout=40)
+  c.wait_for(lambda:'xnuloader\t' in d.run(['fastboot','devices']),60,'no RAM loader')
+ (report/'root-before.json').write_text(json.dumps(before,indent=2))
  assert d.getvar('platform')=='songyuan' and d.getvar('songyuan-stage')=='runtime-ready'
  d.fb('stage',str(a.payload.resolve()),timeout=40)
  d.fb('oem','run');start=time.monotonic();diagnostics_sent=False;data_checked=False;next_sample=a.diagnostics_after;sample_number=0
@@ -89,6 +99,11 @@ try:
   raise RuntimeError('kernel did not return with resources released: '+state)
  result['kernel_log_present']='Darwin Kernel Version' in log or ((report/'kernel-live.log').exists() and 'Darwin Kernel Version' in (report/'kernel-live.log').read_text())
  result['ios_started']=False # must be established from native launchd and desktop evidence separately
+ result['resources_released']=True
+ if a.keep_loader:
+  if not state.startswith('returned ') or 'songyuan GPU: service stop PASS' not in log:raise ValueError('reuse requires clean return and GPU stop PASS')
+  result['left']='xnuloader';result['root_postflight_pending']=True
+  (report/'result.json').write_text(json.dumps(result,indent=2));print(json.dumps(result,indent=2));sys.exit(0)
  d.fb('reboot');reset=True
  c.wait_for(lambda:'device' in d.adb('get-state'),90,'Android did not re-enumerate')
  after=r.inspect(d);assert after==before

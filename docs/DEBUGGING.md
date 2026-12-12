@@ -37,3 +37,14 @@ python3 tools/cycle-loader.py --image local/images/boot-songyuan-stage1-recovery
 USB 切换中的短暂离线按固定截止时间轮询，不立即再发一次 reset。已发送复位时不重复复位。查询无应答、Android 未重枚举或恢复超时时，停止设备操作、保留报告并转离线分析；不会自动改变槽位或刷入 K90 镜像。
 
 本轮设备在首次内核预检之前已不在 ADB/Fastboot 列表，尚未进行新内核启动。由于没有人操作设备，不安排依赖按键的下一轮测试，也不把尚未上机的恢复代码当作保障。新候选见 [运行态构建](BUILD-RUNTIME.md)。
+
+## 5. 驻留 loader 连续载荷测试
+
+cycle-runtime.py 的 --keep-loader 在正常 returned 且 GPU service stop PASS 后保留 xnuloader，不发送 reboot。下一版使用 --resume-from 指向前一轮报告目录，核对镜像摘要、前轮资源释放结果、当前 loader result 与平台后直接 stage/run。继承首次 Android 根卷预检，结果明确保留 root_postflight_pending；本批结束回 Android 才能完成根卷后检。修改 loader/UEFI 仍须重新临时加载镜像，held、超时或资源归还失败不允许续跑。
+
+```sh
+python3 tools/cycle-runtime.py --image local/images/runtime-data.img --payload local/images/runtime-data.bin \
+  --persistent-data --budget 240 --keep-loader --report local/rounds/data-a
+python3 tools/cycle-runtime.py --image local/images/runtime-data.img --payload local/images/runtime-data-next.bin \
+  --persistent-data --budget 240 --resume-from local/rounds/data-a --keep-loader --report local/rounds/data-b
+```
