@@ -1,0 +1,107 @@
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
+index cc10bbd..2b7f14e 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
+@@ -437,7 +437,7 @@ hakios_gen8_init(void)
+ 	if (level == 0) {
+ 		return;
+ 	}
+-	if (level > 7) {
++	if (level > 10) {
+ 		annibale_tl("songyuan GPU: DMA/service levels disabled pending handback validation\n");
+ 		return;
+ 	}
+@@ -451,7 +451,7 @@ hakios_gen8_init(void)
+ 	annibale_tl("adreno-gen8: starting SM8850 Adreno 840v2 bring-up (target level %u, keep=%u)\n", level, keep);
+ 
+ 	bool ok = gen8_level1();
+-	if (level >= 2 && level <= 7) {
++	if (level >= 2 && level <= 10) {
+ 		if (ok) ok = songyuan_gpu_power_probe(level);
+ 		annibale_tl("songyuan GPU: L2 experiment %s\n", ok ? "PASSED" : "FAILED");
+ 		loader_return();
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
+index 499117d..efd03f6 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
+@@ -17,6 +17,7 @@ songyuan_gpu_power_probe(unsigned stage)
+ {
+ 	uint32_t g = g8_rd(gen8_gpucc, GPUCC_CX_GDSCR);
+ 	uint32_t hw = g8_rd(gen8_gpucc, GPUCC_CX_GDS_HW);
++	uint32_t pll_saved = g8_rd(gen8_gcc52, GCC_GPLL0_VOTE & 0xfffu);
+ 	uint32_t ahb = g8_rd(gen8_gpucc, GPUCC_AHB);
+ 	uint32_t smmu = g8_rd(gen8_gpucc, GPUCC_SMMU_VOTE);
+ 	if ((g & GDSCR_PWR_ON) || (hw & GDSCR_PWR_ON) ||
+@@ -74,6 +75,7 @@ songyuan_gpu_power_probe(unsigned stage)
+ 			}
+ 		}
+ 
++		if (branches && stage >= 10) branches = gen8_level3();
+ 		if (branches && stage >= 5) {
+ 			gen8_gmu = ml_io_map(gen8_gmu_pa, GMU_SIZE);
+ 			branches = gen8_gmu && gmu_rd(GMU_CM3_SYSRESET) == 1;
+@@ -86,13 +88,51 @@ songyuan_gpu_power_probe(unsigned stage)
+ 				if (branches && stage >= 6) {
+ 					branches = gen8_level5();
+ 					annibale_tl("songyuan GPU: GMU boot/HFI %s\n", branches ? "PASS" : "FAIL");
+-					if (branches && stage == 7) {
++					if (branches && stage >= 7) {
+ 						branches = gen8_level6() && gen8_level7();
+ 						annibale_tl("songyuan GPU: HFI perf/BW/start %s\n", branches ? "PASS" : "FAIL");
++						if (branches && stage >= 8) {
++							branches = gen8_level8();
++							annibale_tl("songyuan GPU: GX power %s\n", branches ? "PASS" : "FAIL");
++						}
++
++						if (branches && stage >= 9) {
++							branches = gen8_level9();
++							annibale_tl("songyuan GPU: GPU SQE/context %s\n", branches ? "PASS" : "FAIL");
++						}
++						if (branches && stage >= 10) {
++							branches = gen8_level10();
++							annibale_tl("songyuan GPU: CP memory self-test %s\n", branches ? "PASS" : "FAIL");
++							if (!gmu_oob_set()) return false;
++							gw(G8_CP_SQE_CNTL, 0u);
++							gw(GBIF_HALT, 3u);
++							bool halted = false;
++							(void)g8_poll(gen8_gpu, 4u * GBIF_HALT_ACK, 3u, 3u, 10000, &halted);
++							annibale_tl("songyuan GPU: CP bus halt %s\n", halted ? "PASS" : "FAIL");
++							if (!halted) return false;
++							gen8_core_up = false;
++						}
++						if (stage >= 9) {
++							bool detached = smmu_ctx_down(&gpu_smmu);
++							annibale_tl("songyuan GPU: GPU context detach %s\n", detached ? "PASS" : "FAIL");
++							if (!detached) return false;
++						}
++						if (stage >= 10) {
++							gw(GBIF_HALT, 0u);
++							gmu_oob_clear();
++						}
++
+ 						uint32_t slumber[3] = {0, 0, 0};
+ 						bool slept = hfi_send(HFI_H2F_MSG_PREPARE_SLUMBER, slumber, 3, true);
+ 						annibale_tl("songyuan GPU: HFI slumber %s\n", slept ? "ACK" : "NO ACK");
+ 						branches = branches && slept;
++						if (stage >= 8) {
++							bool off = false;
++							uint32_t power = g8_poll(gen8_gmu, GMU_REG(GMU_PWR_CLK_STATUS), 3u, 3u, 100000, &off);
++							annibale_tl("songyuan GPU: GX shutdown %s status=%08x\n", off ? "PASS" : "FAIL", power);
++							if (!off) return false;
++						}
++
+ 					}
+ 
+ 					/* Stop the only enabled master before detaching its translation. */
+@@ -115,6 +155,11 @@ songyuan_gpu_power_probe(unsigned stage)
+ 		g8_wr(gen8_gpucc, GPUCC_AHB,
+ 		    (g8_rd(gen8_gpucc, GPUCC_AHB) & ~CBCR_CLK_ENABLE) | (ahb & CBCR_CLK_ENABLE));
+ 	}
++	if (stage >= 10) {
++		uint32_t now_pll = g8_rd(gen8_gcc52, GCC_GPLL0_VOTE & 0xfffu);
++		g8_wr(gen8_gcc52, GCC_GPLL0_VOTE & 0xfffu,
++		    (now_pll & ~((1u << 15) | (1u << 16))) | (pll_saved & ((1u << 15) | (1u << 16))));
++	}
+ 	/* Restore only the collapse bit we changed. */
+ 	uint32_t now = g8_rd(gen8_gpucc, GPUCC_CX_GDSCR);
+ 	g8_wr(gen8_gpucc, GPUCC_CX_GDSCR,

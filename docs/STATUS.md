@@ -81,3 +81,7 @@ Android 侧已复核设备为 `songyuan` / `Adreno840v2`，频率表最高 1.2 G
 三轮限时 RAM 测试通过：复位中加载 gen80200，TCM 读回 bad=0，版本 `0x50030027`；GMU 启动 fw_init=`0x100`、HFI status=`0x1`；18 个 GPU/4 个 GMU 性能档、带宽表、CORE_FW_START、START 和 PREPARE_SLUMBER 均获响应。三轮均完成上下文解绑、电源回滚、Android 重新枚举和根卷清单对比。最终返回值分别为 `returned 26804 0`、`returned 26994 0`、`returned 27433 0`。
 
 新增经摘要核验的 RAM 固件辅助卷构建工具，不分发固件。A840v2 单上下文 AnnibaleGPU ABI 已编译接入：实际 scratch fence 和 RPTR 供完成/进度判断，map commit 执行 TLB 同步，未验证的抢占、中断及恢复不作支持声明，图形服务继续关闭。下一批验证 GX 与 CP，然后接入用户态 Metal。
+
+## 12. GX 与 CP 真机自检（2026-12-12）
+
+本批三轮：GX 222 MHz 上电、idle 和休眠关闭通过；首次 CP_ME_INIT 消费 ring 但 RBBM 忙，停止自检并完整回 Android；单独加入本机 SCM GPU_INIT_REGS（st=0、ans=0）后，CP_ME_INIT 与真实 CP_MEM_WRITE=`0xc0ffee00` 通过。GPU context bank 0 / slot 3 / SID 0 与 SQE 装载通过；CP bus halt、GPU/GMU 上下文解绑、休眠、GX 关闭和 CX 回滚均通过。最终返回 `returned 28403 0`，各轮 Android 重新枚举且根卷清单一致。GPLL0 仅恢复本轮 GPU 投票位，不覆盖其他用户。下一批验证非安全提交与 fence，再接图形服务。
