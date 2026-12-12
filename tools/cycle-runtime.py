@@ -12,10 +12,12 @@ p.add_argument('--image',type=Path,required=True);p.add_argument('--payload',typ
 p.add_argument('--report',type=Path,required=True);p.add_argument('--budget',type=int,default=180)
 p.add_argument('--diagnostics',action='store_true',help='capture ps and screen once annsh is ready')
 p.add_argument('--boot-threads',action='store_true',help='capture SpringBoard threads after ps')
+p.add_argument('--sample-every',type=int,default=0,help='repeat ps/thread diagnostics at a bounded interval (at least 90 seconds)')
 p.add_argument('--diagnostics-after',type=int,default=0,help='wait this many seconds before ps/screenshot')
 p.add_argument('--persistent-data',action='store_true',help='explicitly authorize the already deployed unixnu tail Data for this round')
 a=p.parse_args()
-if not 1<=a.budget<=240:raise ValueError('budget must be 1..240 seconds')
+if not 1<=a.budget<=(900 if a.persistent_data else 240):raise ValueError('unexpected runtime budget')
+if a.sample_every and a.sample_every<90:raise ValueError('sampling interval must be at least 90 seconds')
 for artifact,stage in [(a.image,'runtime-ready'),(a.payload,'runtime-candidate')]:
  m=json.loads(artifact.with_suffix('.json').read_text())
  if artifact.stat().st_size>50<<20 or m['stage']!=stage or m.get('storage_writes_enabled') is not a.persistent_data:
@@ -32,7 +34,7 @@ try:
  c.wait_for(lambda:'xnuloader\t' in d.run(['fastboot','devices']),60,'no RAM loader')
  assert d.getvar('platform')=='songyuan' and d.getvar('songyuan-stage')=='runtime-ready'
  d.fb('stage',str(a.payload.resolve()),timeout=40)
- d.fb('oem','run');start=time.monotonic();diagnostics_sent=False;data_checked=False
+ d.fb('oem','run');start=time.monotonic();diagnostics_sent=False;data_checked=False;next_sample=a.diagnostics_after;sample_number=0
  while time.monotonic()-start<a.budget+60:
   time.sleep(3)
   state=d.getvar('result');result['loader_result']=state
@@ -45,7 +47,8 @@ try:
    for label,command in [('before','ls /private/var/db/songyuan-persist-check'),('create','mkdir -p /private/var/db/songyuan-persist-check'),('stats','sysctl kern.apfs_wstats')]:
     result['data_'+label+'_reply']=d.fb('oem','sh '+command);time.sleep(2)
     (report/('data-'+label+'.log')).write_text(d.log())
-  if a.diagnostics and time.monotonic()-start>=a.diagnostics_after and not diagnostics_sent and 'annsh: ready' in log and state=='running 0 0':
+  if a.diagnostics and time.monotonic()-start>=next_sample and (not diagnostics_sent or a.sample_every) and 'annsh: ready' in log and state=='running 0 0':
+   sample_number+=1;next_sample=time.monotonic()-start+(a.sample_every or a.budget+60)
    result['ps_command_reply']=d.fb('oem','sh ps');diagnostics_sent=True
    if a.boot_threads:
     time.sleep(2)
@@ -64,7 +67,7 @@ try:
      result['backboard_dump_reply']=d.fb('oem','sh dump '+board[-1])
      time.sleep(2)
      (report/'backboard-dump.log').write_text(d.log())
-    for name in ['com.apple.datamigrator','com.apple.migrationpluginwrappe','appstored','installcoordinationd','installd','lsd','iconservicesagent']:
+    for name in ['com.apple.datamigrator','com.apple.migrationpluginwrappe','appstored','installcoordinationd','installd','lsd','iconservicesagent','mdmd','profiled','securityd','trustd','useractivityd']:
      found=re.findall(r'annsh \d+\|\s+(\d+)\s+1\s+.*\s'+re.escape(name)+r'(?:\r?$)',pslog,re.M)
      if found:
       d.fb('oem','sh dump '+found[-1]);time.sleep(2)
@@ -73,6 +76,12 @@ try:
       (report/(name+'-maps.log')).write_text(d.log())
    d.fb('oem','screenshot');d.fb('get_staged',str(report/'screen.bgra'))
    result['screen_geometry']=d.getvar('screen')
+   if a.sample_every:
+    import shutil
+    snapshot=report/('sample-'+str(sample_number));snapshot.mkdir(exist_ok=True)
+    for path in report.glob('*.log'):shutil.copy2(path,snapshot/path.name)
+    d.fb('oem','sh sysctl kern.apfs_wstats');time.sleep(2)
+    (snapshot/'write-stats.log').write_text(d.log())
   if state!='running 0 0':break
  else:raise RuntimeError('kernel did not return within fixed budget')
  log=d.log();(report/'final.log').write_text(log)

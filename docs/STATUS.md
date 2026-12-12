@@ -121,3 +121,7 @@ SpringBoard 线程诊断轮已获取主线程与工作线程回溯，主线程�
 ## 20. Data 部署与剩余 APFS 安装阻塞（2026-12-12）
 
 独立 16 GiB Data 已成功部署，完成全量读回摘要与原根卷复核。三轮限时启动正常返回 Android，检查目录跨启动保留，Data 不再使用 RAM，运行中约 4.8–5 GiB 可用内存。尚未进入桌面；安装迁移停于 IXPlaceholder/InstallCoordination，多个 rmdir/unlink 等待同一内核对象，同时出现 APFS 两个 blockmap 映射未送出导致提交超时。下一项应修复删除/cluster 写回的真实生命周期，不能跳过迁移、丢弃映射或将早期零失败统计当作整轮无故障。原始证据保留 local/rounds/songyuan-persistent-data-*。
+
+## 21. 长轮迁移推进与 MDM 等待（2026-12-12）
+
+900 秒长轮正常结束、GPU stop PASS、Android 与根卷复核通过。后期 APFS 约 1.69 万次提交，采样为 0 失败及 0 慢速排空。内核栈证明安装阶段仍在实际写入，不能认定此前删除等待是死锁。插件 PC 重新按映射核对，当前停在 MCMDM 的 migrateMDMWithContext:completion: 同步调用；AccessibilityDataMigration 仅为同时加载的插件。mdmd/profiled 已存在，正在收集它们于请求发生时的线程。0015 为按需睡眠线程内核栈诊断，不修改迁移或存储语义。

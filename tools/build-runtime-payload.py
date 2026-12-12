@@ -9,7 +9,7 @@ def sha(p):
   for chunk in iter(lambda:f.read(1<<20),b''):h.update(chunk)
  return h.hexdigest()
 def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_probe=False,gpu_register_probe=False,gpu_smmu_probe=False,gmu_stage=0,ramdata_mb=0,persistent_data=False):
- if not 10<=budget<=240:raise ValueError('budget must be 10..240 seconds')
+ if not 10<=budget<=(900 if persistent_data else 240):raise ValueError('budget must be 10..240 seconds, or at most 900 for persistent Data')
  files={'kernel':kernel}
  cmd=f'bootcpu=7 cpus=1 ufs=2 ufs_native=0 loader_return_after={budget} -enable_kprintf_spam'
  if stage0:

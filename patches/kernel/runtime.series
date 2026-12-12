@@ -11,3 +11,4 @@
 0012-songyuan-gpu-service.patch
 0013-songyuan-ramdata-capacity.patch
 0014-songyuan-persistent-data.patch
+0015-songyuan-waiting-kernel-stack.patch

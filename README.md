@@ -8,7 +8,7 @@
 - 新基线的 songyuan 平台描述、只读 USB stage1 loader 已编译，并在真机确认平台、1200×2608 几何、日志及命令限制。
 - 首次 UEFI 冷复位失联已改用 PSCI 复位；修正版已完成 Android → RAM loader → Android 真机往返，根卷清单及 APFS 首块预检结果一致。看门狗失联兜底尚未单独注入故障验证。
 - 旧恢复基线曾验证 OS/SystemOS 挂载、根切换、launchd 及 RAM 可写 Data。它不代表新 K90 基线的内核或桌面已经运行。
-- 新基线内核、SHNGROOT 只读窗口、RAM Data 和 annsh 已真机验证；A840v2 原生 Metal blit/readback 与 backboardd 系统合成已运行。桌面仍受系统应用迁移和资源压力阻塞，尚未验收。正在将 Data 迁移到 unixnu 的独立尾部窗口，方案与当前验证范围见 [持久化 Data](docs/plan/PERSISTENT-DATA.md)。FocalTech DMA 归还未验收而保持关闭。
+- 新基线内核、SHNGROOT 只读窗口、RAM Data 和 annsh 已真机验证；A840v2 原生 Metal blit/readback 与 backboardd 系统合成已运行。Data 已部署到 unixnu 独立尾部并验证跨启动保留，桌面仍受系统迁移等待阻塞，尚未验收。方案与当前验证范围见 [持久化 Data](docs/plan/PERSISTENT-DATA.md)。FocalTech DMA 归还未验收而保持关闭。
 
 新基线的复现入口见 [运行态构建](docs/BUILD-RUNTIME.md)，详情见 [运行态阶段记录](docs/progress/2026-12-12-runtime-candidate.md)。
 
