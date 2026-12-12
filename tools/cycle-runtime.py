@@ -11,6 +11,7 @@ p=argparse.ArgumentParser(description="One bounded RAM-only songyuan runtime can
 p.add_argument('--image',type=Path,required=True);p.add_argument('--payload',type=Path,required=True)
 p.add_argument('--report',type=Path,required=True);p.add_argument('--budget',type=int,default=180)
 p.add_argument('--diagnostics',action='store_true',help='capture ps and screen once annsh is ready')
+p.add_argument('--diagnostics-after',type=int,default=0,help='wait this many seconds before ps/screenshot')
 a=p.parse_args()
 if not 1<=a.budget<=240:raise ValueError('budget must be 1..240 seconds')
 for artifact,stage in [(a.image,'runtime-ready'),(a.payload,'runtime-candidate')]:
@@ -36,7 +37,7 @@ try:
   if state=='running 0 0':
    (report/'kernel-live.log').write_text(log)
    if '=== init:' in log:(report/'userland-live.log').write_text(log)
-  if a.diagnostics and not diagnostics_sent and 'annsh: ready' in log and state=='running 0 0':
+  if a.diagnostics and time.monotonic()-start>=a.diagnostics_after and not diagnostics_sent and 'annsh: ready' in log and state=='running 0 0':
    result['ps_command_reply']=d.fb('oem','sh ps');diagnostics_sent=True
    d.fb('oem','screenshot');d.fb('get_staged',str(report/'screen.bgra'))
    result['screen_geometry']=d.getvar('screen')

@@ -47,7 +47,10 @@ def validate(userland,stage0,payload=None):
         if len(matching)!=1:raise ValueError('launchd job missing or duplicated: '+name)
     shell=next(entry for entry in cache.values() if entry.get('Label')=='com.songyuan.annsh')
     if shell['ProgramArguments']!=['/annibale/bin/annsh']:raise ValueError('annsh path mismatch')
-    if read('/etc/rc').strip()!=b'exec /sbin/launchd.ios':raise ValueError('unexpected launchd entry')
+    expected_rc=b'/annibale/bin/metal-smoke\nexec /sbin/launchd.ios' if manifest.get('metal') else b'exec /sbin/launchd.ios'
+    if read('/etc/rc').strip()!=expected_rc:raise ValueError('unexpected launchd entry')
+    for name,digest in manifest.get('metal',{}).items():
+        if hashlib.sha256(read('/'+name)).hexdigest()!=digest:raise ValueError('Metal component digest mismatch')
     if b'/annibale/lib/libannibale-sb26.dylib' not in read('/etc/inject.conf'):raise ValueError('missing inject configuration')
     skeleton=read('/etc/var.skel')
     if not skeleton or len(skeleton)>=131072:raise ValueError('invalid RAM Data skeleton size')
@@ -85,6 +88,8 @@ def validate(userland,stage0,payload=None):
         gpu=[token for token in cmd if token.startswith(('gpu=', 'adreno=', 'adreno_keep=', 'adreno_return='))]
         expected={'read-only-l1':['adreno=1','adreno_return=1'],'cx-power-l2':['adreno=2','adreno_return=1'],'registers-l3':['adreno=3','adreno_return=1'],'smmu-l4':['adreno=4','adreno_return=1'],'gmu-l5':['adreno=5','adreno_return=1'],'gmu-l6':['adreno=6','adreno_return=1'],'gmu-l7':['adreno=7','adreno_return=1'],'gmu-l8':['adreno=8','adreno_return=1'],'gmu-l9':['adreno=9','adreno_return=1'],'gmu-l10':['adreno=10','adreno_return=1'],'gmu-l11':['adreno=11','adreno_return=1'],'gmu-l12':['adreno=12','adreno_return=1'],'gmu-l13':['adreno=13','adreno_return=1'],'gmu-l14':['adreno=14','adreno_return=1'],None:[]}.get(meta.get('gpu_probe'))
         if gpu!=expected:raise ValueError('GPU arguments differ from declared read-only probe')
+        metals=[token for token in cmd if token.startswith(('metal=','metal_native='))]
+        if metals!=(['metal=1','metal_native=1'] if manifest.get('metal') else []):raise ValueError('Metal arguments differ from helper')
         report['payload_sha256']=sha(payload);report['payload_entries']=sorted(entries)
     return report
 if __name__=='__main__':

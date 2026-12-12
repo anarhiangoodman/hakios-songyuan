@@ -93,3 +93,7 @@ Android 侧已复核设备为 `songyuan` / `Adreno840v2`，频率表最高 1.2 G
 ## 14. AnnibaleGPU 运行态（2026-12-12）
 
 完整 A840 寄存器初始化读得 slices=7、chip ID=`0x44050a31`，初始化后 BR/BOTH fence 仍通过。AnnibaleGPU 服务注册成功，保持运行直到原生 launchd 与 annsh 启动；90 秒预算结束后 service stop PASS（slumber ACK），返回 `returned 419869 0`。Android 与根卷清单复核通过。WindowServer 仍无法初始化 Metal/OpenGLES；该辅助卷还没有 AIR/Metal 库，下一批补齐。
+
+## 15. 原生 Metal 首次渲染（2026-12-12）
+
+固定 Mesa 26.2.5 经摘要核验、严格补丁应用后使用 arm64e SDK 构建 AIR；AnnibaleMetal bundle 与其库加入 RAM helper。真机 MTLCreateSystemDefaultDevice 成功，Metal blit fill/readback PASS（status=4），backboardd 打开 AnnibaleGPU 并提交多批渲染。当前新阻塞为 CoreAnimation 请求 &BGA lossless IOSurface，被线性 BGRA 导入检查拒绝；没有将压缩格式伪装成线性格式。后续候选提前在 RAM Data 发布 CAEnableIOSurfaceCompression=false，并延后截图捕获。桌面未验收。

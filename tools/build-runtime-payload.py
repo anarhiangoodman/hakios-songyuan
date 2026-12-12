@@ -26,6 +26,9 @@ def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_prob
  if gmu_stage:
   if not stage0 or 'firmware' not in manifest:raise ValueError('requires verified firmware helper')
   cmd+=f' adreno={gmu_stage} adreno_return=1'
+  if manifest.get('metal'):
+   if gmu_stage!=14:raise ValueError('Metal helper requires service stage 14')
+   cmd+=' metal=1 metal_native=1'
  if gpu_smmu_probe:cmd+=' adreno=4 adreno_return=1'
  if gpu_register_probe:cmd+=' adreno=3 adreno_return=1'
  if gpu_power_probe:cmd+=' adreno=2 adreno_return=1'
