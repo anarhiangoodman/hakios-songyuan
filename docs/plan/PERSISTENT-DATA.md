@@ -29,3 +29,11 @@ init 将 Data 卷挂载到 /private/var，首次从原厂模板初始化，后�
 设备重新上线后已完整备份候选尾部 16 GiB，非零字节为 0，前后 SHNGROOT 与两个系统卷首块一致。原始备份及 SHA-256 留在 local/persistent-data。0014 内核/loader 与用户态 0002 补丁增加固定 Data 窗口：仅在完整 SHNGROOT 验证通过且 image_bytes 不超过 16 GiB、APFS NXSB 为 4096×4194304 块时发布 darwin_var；所有其他窗口拒绝写入。每次 mailbox 写入同步 flush 并读回 CRC，传播失败。init 使用显式 songyuan_persistent_data 参数挂载，缺失时不自动格式化，模板仅补齐缺失文件。
 
 候选内核、loader、init 已编译，运行态载荷离线契约检查通过，14 项既有测试通过，全部补丁在新的固定源码副本应用成功。tools/deploy-data-image.py 仅接受完整且全零的尾部备份，并在现场复核摘要后初始化固定 16–32 GiB 窗口；使用字节计数避免 USB 管道短读导致 dd 提前结束，部署后全量读回 SHA-256 并复核原根卷。此项不代表持久化启动、桌面或断电一致性已验收。
+
+## 7. Data 部署验收（2026-12-12）
+
+16 GiB Data 已通过 exec-in 写入固定尾部，完成同步刷盘和全量读回 SHA-256 比对，verified=true；原 SHNGROOT 清单与两个系统卷首块复核一致。保留完整全零尾部备份，不重命名分区、不修改 GPT、Android /data 或 boot。首次输入通道选错的进程已停止，重新全量读取确认尾部仍空后才执行成功部署。当前开始首轮限时 RAM 启动，Data 挂载、跨启动保留和桌面尚待实测。
+
+## 8. 持久化真机进展（2026-12-12）
+
+首轮 240 秒启动确认 Data 可写，早期 APFS 统计为 76 次提交、1455 块写入、0 失败；RAM Data 为 0，迁移中可用内存约 4.8 GiB。正常 GPU service stop PASS，返回 Android，原根卷复核一致。第二轮成功重新挂载，首轮建立的检查目录仍存在，早期 29 次提交、844 块写入、0 失败，确认 Data 跨启动保留。桌面仍未接管：SystemAppMigrator 在 IXPlaceholder 系统应用占位安装同步调用等待，下一步检查 installcoordinationd/installd；不能将持久化通过当作桌面已进入。断电恢复尚未验收。
