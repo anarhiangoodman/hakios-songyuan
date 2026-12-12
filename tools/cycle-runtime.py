@@ -57,7 +57,7 @@ try:
      result['backboard_dump_reply']=d.fb('oem','sh dump '+board[-1])
      time.sleep(2)
      (report/'backboard-dump.log').write_text(d.log())
-    for name in ['com.apple.datamigrator','com.apple.migrationpluginwrappe']:
+    for name in ['com.apple.datamigrator','com.apple.migrationpluginwrappe','appstored']:
      found=re.findall(r'annsh \d+\|\s+(\d+)\s+1\s+.*\s'+re.escape(name)+r'(?:\r?$)',pslog,re.M)
      if found:
       d.fb('oem','sh dump '+found[-1]);time.sleep(2)

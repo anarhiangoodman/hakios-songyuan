@@ -8,7 +8,7 @@ def sha(p):
  with p.open('rb') as f:
   for chunk in iter(lambda:f.read(1<<20),b''):h.update(chunk)
  return h.hexdigest()
-def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_probe=False,gpu_register_probe=False,gpu_smmu_probe=False,gmu_stage=0):
+def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_probe=False,gpu_register_probe=False,gpu_smmu_probe=False,gmu_stage=0,ramdata_mb=0):
  if not 10<=budget<=240:raise ValueError('budget must be 10..240 seconds')
  files={'kernel':kernel}
  cmd=f'bootcpu=7 cpus=1 ufs=2 ufs_native=0 loader_return_after={budget} -enable_kprintf_spam'
@@ -29,6 +29,9 @@ def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_prob
   if manifest.get('metal'):
    if gmu_stage!=14:raise ValueError('Metal helper requires service stage 14')
    cmd+=' metal=1 metal_native=1'
+   if ramdata_mb:
+    if ramdata_mb not in (2048,2560,3072):raise ValueError('unsupported RAM Data budget')
+    cmd+=f' songyuan_ramdata_mb={ramdata_mb}'
  if gpu_smmu_probe:cmd+=' adreno=4 adreno_return=1'
  if gpu_register_probe:cmd+=' adreno=3 adreno_return=1'
  if gpu_power_probe:cmd+=' adreno=2 adreno_return=1'
@@ -48,4 +51,5 @@ if __name__=='__main__':
  p.add_argument('--gpu-register-probe',action='store_true',help='CX/branch register access with rollback; no DMA')
  p.add_argument('--gpu-smmu-probe',action='store_true',help='context setup/teardown while CM3 stays reset')
  p.add_argument('--gmu-stage',type=int,choices=[5,6,7,8,9,10,11,12,13,14],default=0,help='GMU firmware load (5) or bounded boot/reset (6)')
- a=p.parse_args();print(json.dumps(package(a.source.resolve(),a.kernel.resolve(),a.out.resolve(),a.stage0.resolve() if a.stage0 else None,a.budget,a.epoch,a.gpu_probe,a.gpu_power_probe,a.gpu_register_probe,a.gpu_smmu_probe,a.gmu_stage),indent=2))
+ p.add_argument('--ramdata-mb',type=int,choices=[2048,2560,3072],default=0,help='explicit experimental RAM Data cap; kernel clamps to half RAM')
+ a=p.parse_args();print(json.dumps(package(a.source.resolve(),a.kernel.resolve(),a.out.resolve(),a.stage0.resolve() if a.stage0 else None,a.budget,a.epoch,a.gpu_probe,a.gpu_power_probe,a.gpu_register_probe,a.gpu_smmu_probe,a.gmu_stage,a.ramdata_mb),indent=2))

@@ -109,3 +109,7 @@ SpringBoard 线程诊断轮已获取主线程与工作线程回溯，主线程�
 只读复制当前 SystemOS 到 local 并提取匹配共享缓存，解析 SpringBoard 主线程：FBSystemShellInitialize → BackBoardServices → BoardServices → 同步 XPC。backboardd 对应工作线程停在 DataMigration 的 _DMPerformMigration 与同步 XPC，日志确认 DMPerformMigrationIfNeeded 尚在执行。因此 BootUI 未接管的直接阻塞在迁移服务，而不是 GPU fence。com.apple.datamigrator 与迁移插件进程仍存活；下一步收集其线程与插件状态，修复真实依赖，不跳过迁移或屏幕登记。缓存、用户态地址与原始日志仅保留忽略目录。
 
 迁移服务诊断轮返回 `returned 725620 0`，Android 与根卷复核通过。datamigrator 工作线程同步等待插件，com.apple.migrationpluginwrapper 的执行线程在私有插件映像中等待信号量；其余迁移工作排队等待。已扩展诊断记录插件 maps，以便将插件 PC 对应实际文件；尚未修改迁移行为。
+
+## 18. 系统应用迁移与资源限制（2026-12-12）
+
+插件映射确认 SystemAppMigrator，等待点为取消 App Store 请求的约 45 秒信号量等待；延长运行后迁移继续并出现应用登记失败，最终 RAM Data 达到默认 1536 MiB 上限、SQLite 报满。0013 新增显式 songyuan_ramdata_mb 实验参数，容量最多为物理 RAM 一半，默认仍为四分之一。3 GiB 候选完整编译与补丁应用通过，实测迁移推进后进入更多图形工作，但出现大量 IOSurface（约 1 GiB）、GPU VA 无空闲跨度及内存压力，未进入桌面。该容量参数不默认启用，不能称为已解决。两轮 240 秒测试均正常停机返回 Android，根卷清单一致。下一步需定位新迁移图形工作及表面生命周期，不能以增加内存或跳过迁移替代正确实现。

@@ -4,7 +4,7 @@
 
 上游使用两种不同的通道：Android 上是 ADB；iOS 内核运行时是驻留 xnuloader 的 Fastboot USB、kernel_live 命令邮箱与 annsh。原生 USB/adbd 没有在这个基线实现，不能用 Android 的 adb shell 冒充 iOS 运行态调试。
 
-本仓库保留上游 rsh 的命令序列与输出结束标记。由于新基线内核和 annsh 还没有在 songyuan 接通，当前只有只读 USB loader 查询、日志和截图；shell 入口会明确拒绝。
+本仓库保留上游 rsh 的命令序列与输出结束标记。新基线内核和 annsh 已在 songyuan 接通；runtime 阶段支持命令邮箱、进程清单、线程回溯和内存映射诊断。stage1 继续拒绝运行态命令。
 
 ## 2. 本机配置与独占传输
 
