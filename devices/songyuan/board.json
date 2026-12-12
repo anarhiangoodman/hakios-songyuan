@@ -63,8 +63,10 @@
       "spi_base": "0x01a80000",
       "rpmh_drv2": "0x18920000",
       "driver": "songyuan_touch",
-      "status": "hardware-test-early-reset-when-enabled-control-without-touch-runs",
-      "enabled": false
+      "status": "software-spi-rom-pram-format2-down-move-to-input26-hardware-tested-ui-pending",
+      "enabled": false,
+      "transport_default": "gpi-unverified",
+      "software_spi": "explicit-touch_gpio=1-fallback"
     },
     "display": {
       "mode": "inherited-GOP",

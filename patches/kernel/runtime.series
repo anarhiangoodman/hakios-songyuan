@@ -15,3 +15,4 @@
 0016-songyuan-activation-exit-diagnostic.patch
 0017-songyuan-apfs-mapping-bounds.patch
 0018-songyuan-focaltech-lifecycle.patch
+0019-songyuan-touch-phase-gpio-fallback.patch

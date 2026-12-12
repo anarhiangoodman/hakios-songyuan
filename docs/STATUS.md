@@ -145,3 +145,7 @@ Keychains 权限修复后，同轮日志确认 SpringBoard 完成启动、成为
 ## 26. 触控首批真机失败与对照（2026-12-13）
 
 触控候选两次在早期 XNU 启动后失去 USB，用户确认自动返回 Android。首次 Android 重启原因仅为 bootloader，pstore 为空，尚无可定位 panic。中间同内核/helper 仅关闭 songyuantouch 的对照可进入 launchd，并持续 backboardd/Metal 合成及 USB 日志；该轮由主机显式 stop，确认 returned 且资源释放后才重启 Android。最后触控轮仅取得早期内核日志，没有 IC/GPI 初始化日志。证据将范围收敛到触控启用路径，但不足以确定具体寄存器；本批三轮后停止设备操作，不再重复 boot。触控状态为真机失败待定位，不能标为支持；原始证据在 local/rounds/songyuan-touch-live、songyuan-touch-control、songyuan-touch-capture。
+
+## 27. 软件 SPI 已接通真实触控到 input26（2026-12-13）
+
+分段真机确认供电、时钟、SE、GPI/SMMU 和环初始化可运行；首笔 TX doorbell 后复位仍未修复。新增显式 touch_gpio=1，绕开 GPI/SMMU DMA，以旧工程软件 SPI 回退读出 ROM 0x5883、加载 PRAM、进入固件 0x36 并退出 THP。真实格式 2 报告及变化坐标已到 input26-service（DOWN/MOVE），主屏 digitizer 注册成功；页面仍在进度条，backboardd 设检测模式 0xff，尚未验收 UI、多指/延迟及完全运行后的归还。当前设备保持运行，未设置定时返回。19 项测试、内核编译和离线契约通过，代码直接提交 kernel/songyuan；APFS 同轮仍有 5 次失败/慢速排空。详见 [真机触控记录](progress/2026-12-13-touch-live.md)。

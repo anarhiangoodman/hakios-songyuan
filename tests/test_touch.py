@@ -50,7 +50,11 @@ int main(void){struct sy_contact c[10]={0};uint8_t r[84]={0};
 #define SY_GPI_EV 0x1000u
 #define SE_GSI_EVENT_EN 0x5000u
 static unsigned sy_smmu=0x2000u,sy_saved_smmu_count,states[3],calls,fail,sync_fail;
-static bool sy_stopping,sy_gpi_owned;
+static bool sy_stopping,sy_gpi_owned,sy_gpio_active;
+#define SY_PIN_CLK 50
+#define SY_PIN_CS 51
+static void gpio_set(unsigned p,bool v){}
+static bool gpio_get(unsigned p){return true;}
 static struct {unsigned slot;uint32_t smr,s2cr;} sy_saved_smmu[2];
 static unsigned regs[0x6000/4];
 static unsigned rd(unsigned a){return regs[a/4];}
@@ -93,5 +97,26 @@ int main(void){
  regs[0]=0;assert(!sy_smmu_setup()); /* unmatched bypass does not override an explicit translated match */
  regs[0xc00/4]=1u<<16;assert(sy_smmu_setup() && sy_saved_smmu_count==0);
  regs[0]=1;assert(!sy_smmu_setup());return 0;}
+''')
+ def test_gpio_spi_wire_order_without_dma(self):
+  a=self.source.index('static bool\nsy_gpio_spi');b=self.source.index('\nstatic bool\nsy_spi_transfer',a)
+  self.compile_run('''
+#define SY_PIN_CS 51
+#define SY_PIN_CLK 50
+#define SY_PIN_MOSI 49
+#define SY_PIN_MISO 48
+static bool sy_stopping,sy_gpio_active=true,clk,cs=true;
+static unsigned writes,bit,mosi;static uint8_t response=0xa6;
+static void sleep_us(unsigned n){}
+static void gpio_set(unsigned p,bool v){if(p==SY_PIN_CS)cs=v;else if(p==SY_PIN_CLK)clk=v;else{assert(p==SY_PIN_MOSI);mosi=(mosi<<1)|v;writes++;}}
+static bool gpio_get(unsigned p){if(p==SY_PIN_MISO && clk){assert(!cs);bool v=(response>>(7-bit%8))&1;bit++;return v;}return false;}
+'''+self.source[a:b]+'''
+int main(void){uint8_t tx[2]={0x81,0x42},rx[2]={0};
+ assert(sy_gpio_spi(tx,rx,2));assert(rx[0]==0xa6 && rx[1]==0xa6);
+ assert(writes==16 && (mosi&0xffff)==0x8142 && cs && !clk);
+ bit=writes=mosi=0;assert(sy_gpio_spi(0,rx,1));assert(mosi==255 && rx[0]==0xa6);
+ sy_stopping=true;writes=0;assert(!sy_gpio_spi(tx,rx,2) && writes==0);
+ sy_stopping=false;assert(!sy_gpio_spi(tx,rx,0));assert(!sy_gpio_spi(tx,rx,4097));
+ sy_gpio_active=false;assert(!sy_gpio_spi(tx,rx,2));return 0;}
 ''')
 if __name__=='__main__':unittest.main()
