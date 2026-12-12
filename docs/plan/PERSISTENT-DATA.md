@@ -45,3 +45,7 @@ init 将 Data 卷挂载到 /private/var，首次从原厂模板初始化，后�
 ## 10. 等待链修正与长轮采样（2026-12-12）
 
 新增按需、无故障读取且限定栈边界的睡眠线程内核栈诊断。实测安装服务等待栈包含 APFS 提交 → UFS 写请求，其他线程在卷锁及 vnode 回收等待，不能据此断言死锁。900 秒长轮确认迁移继续推进；后期 APFS 约 1.69 万次提交、47.9 万块写入，采样统计为 0 失败、0 慢速排空，按期退出并正常归还 GPU、恢复 Android。后期迁移调用实际落在 MCMDM.migrator 的 migrateMDMWithContext:completion:，不是同进程已加载的 AccessibilityDataMigration；mdmd/profiled 均存在。下一轮应采集此两个后端在迁移请求发生时的线程，不能以加载映像列表代替 PC 归属。
+
+## 11. 后端采样准备（2026-12-12）
+
+短轮在 SystemAppMigrator 阶段结束，profiled 空闲，mdmd 尚未被请求启动，不能用于解释后期 MDM 阻塞。已扩展诊断为 mdmd/profiled/securityd/trustd，等待后期请求时采集。随后长轮在 Android 身份查询阶段因 ADB 未枚举停止，未发送 RAM boot 或执行新的设备写入；已有部署保留。内核诊断补丁与固定预算、多次采样工具已保存，14 项测试及补丁应用检查通过。
