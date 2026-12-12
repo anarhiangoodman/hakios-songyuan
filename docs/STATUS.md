@@ -97,3 +97,7 @@ Android 侧已复核设备为 `songyuan` / `Adreno840v2`，频率表最高 1.2 G
 ## 15. 原生 Metal 首次渲染（2026-12-12）
 
 固定 Mesa 26.2.5 经摘要核验、严格补丁应用后使用 arm64e SDK 构建 AIR；AnnibaleMetal bundle 与其库加入 RAM helper。真机 MTLCreateSystemDefaultDevice 成功，Metal blit fill/readback PASS（status=4），backboardd 打开 AnnibaleGPU 并提交多批渲染。当前新阻塞为 CoreAnimation 请求 &BGA lossless IOSurface，被线性 BGRA 导入检查拒绝；没有将压缩格式伪装成线性格式。后续候选提前在 RAM Data 发布 CAEnableIOSurfaceCompression=false，并延后截图捕获。桌面未验收。
+
+## 16. 系统合成第一帧与剩余 BootUI（2026-12-12）
+
+在 RAM Data 的 root/mobile 偏好中于 launchd 前设置 CAEnableIOSurfaceCompression=false 后，&BGA 拒绝循环消失，backboardd 使用线性 BGRA 表面连续提交并完成数千个 command buffer，完成错误为 0。MiniIOMobileFramebuffer 在约 22 秒显示 first_frame，收到真实 1125×2436 系统 swap 并输出到本机 GOP；照片确认系统白苹果与进度条。当前尚未进入桌面，BootUI 日志为 No explicit screen owner。90 秒限时运行结束正常 service stop PASS，返回 `returned 477864 0`，Android 与根卷检查通过。下一轮收集 SpringBoard 线程等待点，继续定位启动依赖。
