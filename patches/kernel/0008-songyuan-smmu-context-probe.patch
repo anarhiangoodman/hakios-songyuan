@@ -1,0 +1,79 @@
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
+index ffb93c1..1684aca 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
+@@ -437,7 +437,7 @@ hakios_gen8_init(void)
+ 	if (level == 0) {
+ 		return;
+ 	}
+-	if (level > 3) {
++	if (level > 4) {
+ 		annibale_tl("songyuan GPU: DMA/service levels disabled pending handback validation\n");
+ 		return;
+ 	}
+@@ -451,8 +451,8 @@ hakios_gen8_init(void)
+ 	annibale_tl("adreno-gen8: starting SM8850 Adreno 840v2 bring-up (target level %u, keep=%u)\n", level, keep);
+ 
+ 	bool ok = gen8_level1();
+-	if (level == 2 || level == 3) {
+-		if (ok) ok = songyuan_gpu_power_probe(level == 3);
++	if (level >= 2 && level <= 4) {
++		if (ok) ok = songyuan_gpu_power_probe(level);
+ 		annibale_tl("songyuan GPU: L2 experiment %s\n", ok ? "PASSED" : "FAILED");
+ 		loader_return();
+ 	}
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
+index 6f5b70f..74ad5a1 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
+@@ -13,7 +13,7 @@ songyuan_gpu_return_safe(void)
+ }
+ 
+ static bool
+-songyuan_gpu_power_probe(bool registers)
++songyuan_gpu_power_probe(unsigned stage)
+ {
+ 	uint32_t g = g8_rd(gen8_gpucc, GPUCC_CX_GDSCR);
+ 	uint32_t hw = g8_rd(gen8_gpucc, GPUCC_CX_GDS_HW);
+@@ -34,7 +34,7 @@ songyuan_gpu_power_probe(bool registers)
+ 	annibale_tl("songyuan GPU: L2 CX power-on %s gdscr=%08x hw=%08x\n",
+ 	    on ? "PASS" : "FAIL", g8_rd(gen8_gpucc, GPUCC_CX_GDSCR), hw);
+ 	bool branches = true;
+-	if (on && registers) {
++	if (on && stage >= 3) {
+ 		/* The masters stay untouched: no reset release, firmware or translation. */
+ 		branches = gen8_branch_on(GPUCC_AHB, "probe AHB") &&
+ 		    gen8_branch_on(GPUCC_SMMU_VOTE, "probe SMMU");
+@@ -48,6 +48,32 @@ songyuan_gpu_power_probe(bool registers)
+ 				    g8_rd(sm, SMMU_ID0), g8_rd(sm, SMMU_ID1), g8_rd(sm, SMMU_ID2));
+ 			}
+ 		}
++		if (branches && stage == 4) {
++			/* CM3 must remain held throughout context programming. */
++			vm_offset_t gmu = ml_io_map(gen8_gmu_pa, GMU_SIZE);
++			branches = gmu && g8_rd(gmu, GMU_REG(GMU_CM3_SYSRESET)) == 1;
++			if (branches) {
++				static struct gen8_buf probe = { "translation-probe", 0x60000000u,
++				    0x1000u, GEN8_PERM_R | GEN8_PERM_W, 0, 0 };
++				branches = gen8_alloc_bufs("probe", &probe, 1) &&
++				    smmu_ctx_up("probe", &gmu_smmu, &probe, 1, GMU_BANK,
++				    GMU_ASID, GMU_SLOT, GMU_SID, GMU_TABLE_PAGES, 32);
++				if (branches) {
++					uint64_t translated = smmu_translate(&gmu_smmu, probe.iova);
++					branches = translated == probe.pa;
++					annibale_tl("songyuan GPU: SMMU page-table walk %s iova=%#llx pa=%#llx got=%#llx (not DMA)\n",
++					    branches ? "PASS" : "FAIL", probe.iova, probe.pa, translated);
++				}
++				if (gmu_smmu.id0 & (1u << 26))
++					annibale_tl("songyuan GPU: ATOSNS=1; no hardware translation proof claimed\n");
++
++				bool down = smmu_ctx_down(&gmu_smmu);
++				annibale_tl("songyuan GPU: SMMU context shutdown %s\n", down ? "PASS" : "FAIL");
++				if (!down) return false; /* Keep clock/power/memory owned. */
++				branches = branches && down;
++			}
++		}
++
+ 		/* Restore only our enable bits, preserving hardware status fields. */
+ 		g8_wr(gen8_gpucc, GPUCC_SMMU_VOTE,
+ 		    (g8_rd(gen8_gpucc, GPUCC_SMMU_VOTE) & ~CBCR_CLK_ENABLE) | (smmu & CBCR_CLK_ENABLE));
