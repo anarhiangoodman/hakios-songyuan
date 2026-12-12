@@ -101,3 +101,5 @@ Android 侧已复核设备为 `songyuan` / `Adreno840v2`，频率表最高 1.2 G
 ## 16. 系统合成第一帧与剩余 BootUI（2026-12-12）
 
 在 RAM Data 的 root/mobile 偏好中于 launchd 前设置 CAEnableIOSurfaceCompression=false 后，&BGA 拒绝循环消失，backboardd 使用线性 BGRA 表面连续提交并完成数千个 command buffer，完成错误为 0。MiniIOMobileFramebuffer 在约 22 秒显示 first_frame，收到真实 1125×2436 系统 swap 并输出到本机 GOP；照片确认系统白苹果与进度条。当前尚未进入桌面，BootUI 日志为 No explicit screen owner。90 秒限时运行结束正常 service stop PASS，返回 `returned 477864 0`，Android 与根卷检查通过。下一轮收集 SpringBoard 线程等待点，继续定位启动依赖。
+
+SpringBoard 线程诊断轮已获取主线程与工作线程回溯，主线程等待在共享缓存调用链中；backboardd 保持渲染，尚未出现桌面。原始地址、线程与进程清单仅保存 local/rounds/songyuan-boot-threads，下一步按匹配共享缓存符号定位调用链。测试中的 transport 单元用例已隔离 flock，避免与正在运行的设备测试争锁。

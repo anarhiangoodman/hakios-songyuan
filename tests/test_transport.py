@@ -5,7 +5,8 @@ from transport import Device
 class Transport(unittest.TestCase):
  def test_adb_daemon_diagnostics_do_not_change_identity(self):
   with tempfile.TemporaryDirectory() as d:
-   dev=Device(d)
+   with patch("transport.fcntl.flock"):
+    dev=Device(d)
    with patch.dict(os.environ,{'ANDROID_SERIAL':'test'}),patch('transport.subprocess.run',return_value=subprocess.CompletedProcess([],0,b'songyuan\n',b'* daemon started successfully\n')):
     self.assertEqual(dev.adb('shell','getprop','ro.product.device').strip(),'songyuan')
    dev.lock.close()
