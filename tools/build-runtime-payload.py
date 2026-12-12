@@ -8,7 +8,7 @@ def sha(p):
  with p.open('rb') as f:
   for chunk in iter(lambda:f.read(1<<20),b''):h.update(chunk)
  return h.hexdigest()
-def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_probe=False,gpu_register_probe=False,gpu_smmu_probe=False,gmu_stage=0,ramdata_mb=0,persistent_data=False,setup_diagnostics=False,touch=False,touch_phase=0,touch_trace=False,touch_gpio=False):
+def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_probe=False,gpu_register_probe=False,gpu_smmu_probe=False,gmu_stage=0,ramdata_mb=0,persistent_data=False,setup_diagnostics=False,touch=False,touch_phase=0,touch_trace=False,touch_gpio=False,touch_dma_probe=False):
  if budget!=0 and not 10<=budget<=(900 if persistent_data else 240):raise ValueError('budget must be 10..240 seconds, or at most 900 for persistent Data')
  files={'kernel':kernel}
  cmd='bootcpu=7 cpus=1 ufs=2 ufs_native=0 -enable_kprintf_spam'
@@ -27,7 +27,10 @@ def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_prob
   if not stage0 or manifest.get('touch',{}).get('sha256')!='82b0644bd7e79a055c0e8895040cf9784ce45305d8500149ff24aab167acb375':raise ValueError('touch requires verified songyuan PRAM helper')
   cmd+=' songyuantouch=1'
   if touch_trace:cmd+=' touch_trace=1'
-  if touch_gpio:cmd+=' touch_gpio=1'
+  if touch_dma_probe:
+   if touch_gpio or not (touch_phase or touch_trace):raise ValueError('DMA probe requires a phase gate or first-transfer trace, without --touch-gpio')
+   cmd+=' touch_gpio=0'
+  else:cmd+=' touch_gpio=1'
   if touch_phase:
    if not 1<=touch_phase<=14:raise ValueError('touch phase must be 1..14')
    cmd+=' touch_phase='+str(touch_phase)
@@ -67,8 +70,9 @@ if __name__=='__main__':
  p.add_argument('--ramdata-mb',type=int,choices=[2048,2560,3072],default=0,help='explicit experimental RAM Data cap; kernel clamps to half RAM')
  p.add_argument('--persistent-data',action='store_true',help='use explicitly deployed 16 GiB unixnu Data tail')
  p.add_argument('--setup-diagnostics',action='store_true',help='route targeted Setup/activation/MDM os_log to console through upstream exec support')
+ p.add_argument('--touch-dma-probe',action='store_true',help='explicit unverified GPI DMA experiment; requires --touch-phase or --touch-trace')
  p.add_argument('--touch-gpio',action='store_true',help='diagnostic software SPI without GPI/SMMU DMA')
  p.add_argument('--touch-trace',action='store_true',help='pause/log first SPI transfer for bounded live diagnostics')
  p.add_argument('--touch-phase',type=int,choices=range(1,15),default=0,help='stop touch worker before this initialization phase; no device reset')
  p.add_argument('--touch',action='store_true',help='opt in to songyuan FocalTech candidate with verified PRAM helper')
- a=p.parse_args();print(json.dumps(package(a.source.resolve(),a.kernel.resolve(),a.out.resolve(),a.stage0.resolve() if a.stage0 else None,a.budget,a.epoch,a.gpu_probe,a.gpu_power_probe,a.gpu_register_probe,a.gpu_smmu_probe,a.gmu_stage,a.ramdata_mb,a.persistent_data,a.setup_diagnostics,a.touch,a.touch_phase,a.touch_trace,a.touch_gpio),indent=2))
+ a=p.parse_args();print(json.dumps(package(a.source.resolve(),a.kernel.resolve(),a.out.resolve(),a.stage0.resolve() if a.stage0 else None,a.budget,a.epoch,a.gpu_probe,a.gpu_power_probe,a.gpu_register_probe,a.gpu_smmu_probe,a.gmu_stage,a.ramdata_mb,a.persistent_data,a.setup_diagnostics,a.touch,a.touch_phase,a.touch_trace,a.touch_gpio,a.touch_dma_probe),indent=2))

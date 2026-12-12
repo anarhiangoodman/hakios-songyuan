@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "eed5d251d6d4e75daa3ef728a1247ff58a85539c",
+      "commit": "3ec3bd1923469dec8559fc021da04aaf709e4206",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -86,6 +86,10 @@
         {
           "file": "0019-songyuan-touch-phase-gpio-fallback.patch",
           "sha256": "ad8d7ec1594b999f6a000ddaabdce804bdeabd4ab0ac486341f58bcbbc35d0af"
+        },
+        {
+          "file": "0020-songyuan-default-software-touch.patch",
+          "sha256": "cb48b69090c9eda9f10e7e8ae9a41d267d3616c713f9c530d0547c13926f06ba"
         }
       ]
     },

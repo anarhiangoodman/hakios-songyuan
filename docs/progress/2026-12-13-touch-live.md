@@ -10,7 +10,7 @@
 
 ## 2. 已恢复的实际输入链路
 
-从旧 hakios-arm64e-songyuan 的软件 SPI 回退实现移植 touch_gpio=1，使用 GPIO48/49/50/51 的 mode 0、MSB first 通信，保留 EGPIO 配置位，不启用 GPI/SMMU、不分配 DMA。它是显式慢速诊断/回退路径，不能代表最终 SPI 性能；普通 touch 开关仍保持默认关闭。
+从旧 hakios-arm64e-songyuan 的软件 SPI 回退实现移植 touch_gpio=1，使用 GPIO48/49/50/51 的 mode 0、MSB first 通信，保留 EGPIO 配置位，不启用 GPI/SMMU、不分配 DMA。它是显式慢速诊断/回退路径，不能代表最终 SPI 性能；触控功能本身仍默认关闭；显式启用 songyuantouch=1 后，默认选这条已验证的软件 SPI 路径。
 
 真机依次读取 Boot ROM ID 0x5883，上传校验一致的 153276 字节 PRAM，进入固件 0x36，确认寄存器 0x9e=0（退出 THP）。随后得到格式 2 的真实单指报告和变化坐标。日志进一步确认 input26-service 从 /dev/annibale-touch 收到 type 1 DOWN 与 type 2 MOVE，backboardd 已注册主屏 digitizer。这是本轮真实验证，不是主机注入或自动滑动。
 
@@ -36,3 +36,5 @@ python3 tools/build-runtime-payload.py \
 ```
 
 当前候选为 local/images/payload-songyuan-touch-gpio.bin，证据目录为 local/rounds/songyuan-touch-gpio。touch_trace 只用于一次传输诊断，含短暂观测停顿，不包含返回/重启计时器；性能验收不得打开。分段候选 phase3/5/8/12/13/9 以及失败的 polling/trace 轮分别保存，批次复盘后才继续新条件测试，没有重复同一失败探针。
+
+GPI 后续实验必须显式 --touch-dma-probe，并带 --touch-phase 或 --touch-trace；普通 --touch 默认 touch_gpio=1，避免误入已知复位路径。此默认值调整没有重启当前手机。

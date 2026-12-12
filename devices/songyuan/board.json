@@ -65,7 +65,7 @@
       "driver": "songyuan_touch",
       "status": "software-spi-rom-pram-format2-down-move-to-input26-hardware-tested-ui-pending",
       "enabled": false,
-      "transport_default": "gpi-unverified",
+      "transport_default": "software-spi-when-explicitly-enabled",
       "software_spi": "explicit-touch_gpio=1-fallback"
     },
     "display": {
