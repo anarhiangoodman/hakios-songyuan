@@ -90,7 +90,11 @@ def validate(userland,stage0,payload=None):
         if meta['budget_seconds']:required.append('loader_return_after='+str(meta['budget_seconds']))
         for token in required:
             if token not in cmd:raise ValueError('missing boot contract: '+token)
-        if any(token.startswith(('songyuantouch=','adreno8=','touchscreen=','pcie=')) for token in cmd):raise ValueError('unverified peripheral enabled')
+        if any(token.startswith(('adreno8=','touchscreen=','pcie=')) for token in cmd):raise ValueError('unverified peripheral enabled')
+        touches=[token for token in cmd if token.startswith('songyuantouch=')]
+        enabled=meta.get('touch_enabled',False)
+        if touches!=(['songyuantouch=1'] if enabled else []):raise ValueError('touch arguments differ from manifest')
+        if enabled and manifest.get('touch',{}).get('sha256')!='82b0644bd7e79a055c0e8895040cf9784ce45305d8500149ff24aab167acb375':raise ValueError('unverified touch firmware')
         gpu=[token for token in cmd if token.startswith(('gpu=', 'adreno=', 'adreno_keep=', 'adreno_return='))]
         expected={'read-only-l1':['adreno=1','adreno_return=1'],'cx-power-l2':['adreno=2','adreno_return=1'],'registers-l3':['adreno=3','adreno_return=1'],'smmu-l4':['adreno=4','adreno_return=1'],'gmu-l5':['adreno=5','adreno_return=1'],'gmu-l6':['adreno=6','adreno_return=1'],'gmu-l7':['adreno=7','adreno_return=1'],'gmu-l8':['adreno=8','adreno_return=1'],'gmu-l9':['adreno=9','adreno_return=1'],'gmu-l10':['adreno=10','adreno_return=1'],'gmu-l11':['adreno=11','adreno_return=1'],'gmu-l12':['adreno=12','adreno_return=1'],'gmu-l13':['adreno=13','adreno_return=1'],'gmu-l14':['adreno=14','adreno_return=1'],None:[]}.get(meta.get('gpu_probe'))
         if gpu!=expected:raise ValueError('GPU arguments differ from declared read-only probe')

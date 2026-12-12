@@ -32,26 +32,12 @@ A840v2 已有本机芯片与固件路径、SMMU、GMU、提交与停止逻辑，
 
 线性 IOSurface/关闭 Medina 压缩是当前策略；ASTC、所有纹理和 render pipeline、壁纸扩展、应用冷启动以及资源回收并未完整验收。Setup 白屏尚无证据证明 GPU fence 是阻塞点，不应盲改频率、强制更多特性或把 Metal blit 成功当成完整兼容。后续需在真实 Setup 场景中分别核对 drawable 内容、present、fence、格式与 IOSurface 生命周期。
 
-## 6. 三个仓库究竟修改在哪里
+## 6. 三个仓库的提交方式更新
 
-hackios-xnu-kernel 和 hackios-xnu-userland 子模块有意保持 sources.lock.json 固定版本；本机改动实际位于 patches/kernel/runtime.series（0017 为最新）及 patches/userland/series（含 SHNGROOT、持久化 Data、Keychains 修复）。prepare-runtime.py 导出源码后按顺序应用，不直接污染子模块。不能用子模块 git log 没有新提交推断运行内核没有本机修改；也不能把本机补丁称为已推送到用户的三个远程仓库。
+用户随后要求直接提交 kernel/userland，不再导出源码作为交付。现已将累计本机修改直接提交到各自 songyuan 分支，并更新父仓库子模块指针和 sources.lock.json；上游基线另存为 upstream_commit。patches/ 是历史记录，prepare-runtime.py 识别集成提交后不再重复应用，stage1 仍从原始基线准备。TrollStore 没有混入无关修改，审计结论仍是尚未移植/编译，其系统应用替换式持久化与当前只读 OS 布局不兼容。
 
-新增 tools/prepare-offline-review.py 为三个仓库准备可查看的隔离源码副本和 manifest。kernel/userland 副本包含全部本机补丁；TrollStore 副本保持原实现并明确标记 audited-not-ported-not-built，不制造无意义改动来伪装已适配。原子模块和用户自己的远程链接保持不变。
+TrollStore 审核覆盖顶层构建流程、TrollStore/Makefile、RootHelper/Makefile、RootHelper/main.m 与 ChOma 依赖声明，不代表逐行审完全部源文件。当前 app/helper 默认 arm64、SDK 16.5/min 14，需要独立检查 arm64e 与 26.6.2 私有 API。ChOma 未初始化、Theos 未准备，不能靠 DISABLE_SIGNING 声称已适配。
 
-TrollStore 审核覆盖顶层构建流程、TrollStore/Makefile、RootHelper/Makefile、RootHelper/main.m 与 ChOma 依赖声明，不代表逐行审完全部源文件。当前 app/helper 默认 arm64、SDK 16.5/min 14；目标系统为 26.6.2，需要独立检查 arm64e 构建与私有 API。ChOma 未初始化，Theos 未准备，本轮没有编译或安装 TrollStore。RootHelper 的 _installPersistenceHelper 会在系统 app bundle 内替换可执行文件，与本机只读 OS 窗口冲突；顶层安装器也不能直接运行。需先完成 Data 容器安装、LaunchServices 注册、代码签名契约与持久化方案，再制作真实移植补丁；不能靠打开 DISABLE_SIGNING 来称为已适配。
+## 7. 后续触控工作
 
-## 7. 离线复现与交付
-
-在仓库根执行以下命令，输出目录必须不存在。工具仅使用已存在的固定子模块和本地输入；不下载依赖或访问手机。
-
-```sh
-python3 tools/prepare-offline-review.py \
-  --out local/builds/songyuan-offline-final \
-  --stage0 local/builds/stage0-keychain-owner
-python3 -m unittest discover -s tests
-python3 tools/check-workspace.py
-```
-
-本轮隔离源码位于 local/builds/songyuan-offline-final；Setup 诊断 helper 位于其中的 stage0-setup-diagnostic。最终 payload 位于 local/images/payload-songyuan-apfs-offline.bin，使用新编译的 0017 内核、持久化 Data、原生 Metal 与 --setup-diagnostics，budget=0，不带定时返回。验证报告为 local/builds/offline-payload-validation.json。原始构建、测试和诊断日志仅保留 local，不提交镜像或个人数据。
-
-已知 loader 内核二次启动仍有早期复位故障；没有离线证据表明本轮已修复。这里只准备候选，不发送 stage，也不擅自回 Android 或重启设备。
+旧版触控参考、已提交源码、PRAM 校验、离线编译与剩余真机验收详见 [触控记录](../progress/2026-12-12-touch.md)。本次不发送 stage、不重启手机。预算为零的触控候选不含定时返回；通用 loader 二次启动故障没有被宣称修复。

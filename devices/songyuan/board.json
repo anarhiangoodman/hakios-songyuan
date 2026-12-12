@@ -63,7 +63,7 @@
       "spi_base": "0x01a80000",
       "rpmh_drv2": "0x18920000",
       "driver": "songyuan_touch",
-      "status": "compiled-candidate-dma-handback-unverified",
+      "status": "compiled-pram-packaged-gpi-smmu-handback-candidate-hardware-unverified",
       "enabled": false
     },
     "display": {

@@ -10,14 +10,102 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
-      "branch": "songyuan"
+      "commit": "5e63685f0910452736dd70d873572a675e7fe105",
+      "branch": "songyuan",
+      "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
+      "runtime_integrated": true,
+      "integrated_patches": [
+        {
+          "file": "0002-songyuan-runtime-root.patch",
+          "sha256": "9a4bc276f06069be80effd778651d99a5647b02a419b43024da894cbbd7ed54f"
+        },
+        {
+          "file": "0003-songyuan-a840v2-probe.patch",
+          "sha256": "1eec095a50edaa03a6dcdd7afc52610a4d377e612b154e0af31b01fda2a6802d"
+        },
+        {
+          "file": "0004-songyuan-cx-power-probe.patch",
+          "sha256": "27bda2a40c5ca57e30f1b418d46ca81909f99b88feaa8286ce7a427d94037185"
+        },
+        {
+          "file": "0005-songyuan-gmu-firmware-bounds.patch",
+          "sha256": "1f171963f5715a6217083d562066ce180b6140004471d20f3cd0b56923cde528"
+        },
+        {
+          "file": "0006-songyuan-gpu-register-probe.patch",
+          "sha256": "805fd937e7b47a6030aac66ac90fa2caf27028470f00d2388eaf6ed9bc361a92"
+        },
+        {
+          "file": "0007-songyuan-smmu-ownership.patch",
+          "sha256": "9e377a81cd5ab9fca1649926a6edb9aace26cceb0f6cb2744a6b38cb4c524bb2"
+        },
+        {
+          "file": "0008-songyuan-smmu-context-probe.patch",
+          "sha256": "804582a3467e1089ac4d35ea39d03c0c015ce28febf9f20bbf43db36dfc79f4b"
+        },
+        {
+          "file": "0009-songyuan-gmu-firmware-probe.patch",
+          "sha256": "cc800ae0f8753c2ecfe3f14ff2361e476b3d3191a3e6a31dcce7af1551586f28"
+        },
+        {
+          "file": "0010-songyuan-gx-cp-probe.patch",
+          "sha256": "7a4bd3dfb53b704be0938dd57ee698e6a0bcdbb1f365b71f2b96fcac808ec188"
+        },
+        {
+          "file": "0011-songyuan-nonsecure-fence-probe.patch",
+          "sha256": "0ff72dcbda07a4ff8d08c740a2a7d8f17db31995bfd797c849749bfec20fa321"
+        },
+        {
+          "file": "0012-songyuan-gpu-service.patch",
+          "sha256": "95c8ed2afe17bef1865be6fc7b332156c0c9f88c542abad6ddc3e4c1dc3cc82c"
+        },
+        {
+          "file": "0013-songyuan-ramdata-capacity.patch",
+          "sha256": "df0906c86f4d6f6b28ee630ffb28de2725bb87b8077306178ebc68db1638dd93"
+        },
+        {
+          "file": "0014-songyuan-persistent-data.patch",
+          "sha256": "2de2f717643f98ba3a85191bad8159c4e87cd61923d93c9ffcef793d0ecb9c83"
+        },
+        {
+          "file": "0015-songyuan-waiting-kernel-stack.patch",
+          "sha256": "7593e560ae26ef6ed4cc31a0e6a82debcdd1fd910b6eab06f29f6c9d71bd706d"
+        },
+        {
+          "file": "0016-songyuan-activation-exit-diagnostic.patch",
+          "sha256": "f94cee0acd5bee86a205f5964cbbfff7fae2e30f7309b92592128ec783e85d83"
+        },
+        {
+          "file": "0017-songyuan-apfs-mapping-bounds.patch",
+          "sha256": "12d265525da4913310e67ff361bff8f5594d5ca6134a40070882976f3ba8d8d8"
+        },
+        {
+          "file": "0018-songyuan-focaltech-lifecycle.patch",
+          "sha256": "5c5d4d97fa9954576182155aa7e08417e4ccf918c16ae5c78dacc1fe93423fc9"
+        }
+      ]
     },
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
-      "branch": "songyuan"
+      "commit": "15b237b28b6d7c52aecbfac3be852e44ac6556d9",
+      "branch": "songyuan",
+      "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
+      "runtime_integrated": true,
+      "integrated_patches": [
+        {
+          "file": "0001-songyuan-shngroot-ram-data.patch",
+          "sha256": "68859bf443e85f68a42da6f9b538f3b5680d70945a06c8fa7887cf17160361af"
+        },
+        {
+          "file": "0002-songyuan-persistent-data.patch",
+          "sha256": "a3df232d83a52411388ed62d5d355a87ccbb6638fed001621c3b56f8f853f79a"
+        },
+        {
+          "file": "0003-songyuan-keychain-owner.patch",
+          "sha256": "64458c138b2b28bf7e01ba7bd6bc9f2e8c313f05b778d5cf9e6eab0ce0d29ae5"
+        }
+      ]
     },
     "TrollStore": {
       "path": "TrollStore",

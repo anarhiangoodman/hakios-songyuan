@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare pristine pinned kernel/userland copies and apply the songyuan runtime patch layers."""
+"""Prepare pinned build copies; songyuan branches already contain the integrated runtime port."""
 import argparse,hashlib,json,os,subprocess,tarfile,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -23,13 +23,20 @@ def prepare(out):
             with tarfile.open(fileobj=f) as archive:archive.extractall(dest)
         subprocess.run(['git','init','-q',dest],check=True)
         pieces=[]
+        integrated=lock[key].get('runtime_integrated',False)
+        if integrated:
+            expected=lock[key]['integrated_patches']
+            entries=[x for x in (ROOT/'patches'/key/series).read_text().splitlines() if x and not x.startswith('#')]
+            if entries!=[x['file'] for x in expected] or any(sha(ROOT/'patches'/key/x['file'])!=x['sha256'] for x in expected):raise ValueError('historical patch series differs from integrated '+key)
         for entry in (ROOT/'patches'/key/series).read_text().splitlines():
             if not entry or entry.startswith('#'):continue
             patch=ROOT/'patches'/key/entry
+            if integrated:
+                pieces.append({'file':str(patch.relative_to(ROOT)),'sha256':sha(patch),'already_integrated':True});continue
             subprocess.run(['git','-C',dest,'apply','--whitespace=nowarn','--check',patch],check=True)
             subprocess.run(['git','-C',dest,'apply','--whitespace=nowarn',patch],check=True)
             pieces.append({'file':str(patch.relative_to(ROOT)),'sha256':sha(patch)})
-        reports[key]={'upstream_commit':lock[key]['commit'],'patches':pieces}
+        reports[key]={'source_commit':lock[key]['commit'],'upstream_commit':lock[key].get('upstream_commit',lock[key]['commit']),'runtime_integrated':integrated,'patches':pieces}
     report={'target':'songyuan','stage':'runtime-candidate','sources':reports,'hardware_tested':False,'storage_writes_enabled':False}
     (out/'manifest.json').write_text(json.dumps(report,indent=2)+'\n');return report
 if __name__=='__main__':

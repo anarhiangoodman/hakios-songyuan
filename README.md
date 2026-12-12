@@ -8,7 +8,7 @@
 - 新基线的 songyuan 平台描述、只读 USB stage1 loader 已编译，并在真机确认平台、1200×2608 几何、日志及命令限制。
 - 首次 UEFI 冷复位失联已改用 PSCI 复位；修正版已完成 Android → RAM loader → Android 真机往返，根卷清单及 APFS 首块预检结果一致。看门狗失联兜底尚未单独注入故障验证。
 - 旧恢复基线曾验证 OS/SystemOS 挂载、根切换、launchd 及 RAM 可写 Data。它不代表新 K90 基线的内核或桌面已经运行。
-- 新基线内核、SHNGROOT 只读窗口、RAM Data 和 annsh 已真机验证；A840v2 原生 Metal blit/readback 与 backboardd 系统合成已运行。Data 已部署到 unixnu 独立尾部并验证跨启动保留，桌面仍受系统迁移等待阻塞，尚未验收。方案与当前验证范围见 [持久化 Data](docs/plan/PERSISTENT-DATA.md)。FocalTech DMA 归还未验收而保持关闭。
+- 新基线内核、SHNGROOT 只读窗口、RAM Data 和 annsh 已真机验证；A840v2 原生 Metal blit/readback 与 backboardd 系统合成已运行。Data 已部署到 unixnu 独立尾部并验证跨启动保留，桌面仍受系统迁移等待阻塞，尚未验收。方案与当前验证范围见 [持久化 Data](docs/plan/PERSISTENT-DATA.md)。FocalTech 已补 PRAM 打包及 DMA 归还候选，编译通过、默认关闭，尚待新基线真机验收。
 
 新基线的复现入口见 [运行态构建](docs/BUILD-RUNTIME.md)，详情见 [运行态阶段记录](docs/progress/2026-12-12-runtime-candidate.md)。
 
@@ -26,8 +26,8 @@ K90 的 `darwin/darwin_var/darwin_nvram` 布局不能直接套用。此仓库不
 
 | 路径 | 内容 |
 | --- | --- |
-| hackios-xnu-kernel | 固定版本的上游内核、loader 与 Metal 实现 |
-| hackios-xnu-userland | 固定版本的上游启动用户态、AIR/Mesa 工具 |
+| hackios-xnu-kernel | 已提交到 songyuan 分支的本机内核、loader 与 Metal 实现 |
+| hackios-xnu-userland | 已提交到 songyuan 分支的启动用户态、AIR/Mesa 工具 |
 | TrollStore | K90 分支安装器源码，尚未验收 songyuan |
 | upstream/k90-workspace | 原始说明、完整文档和调试工具，保持原样 |
 | devices/songyuan | 本机板级参数、存储约束 |
@@ -35,6 +35,8 @@ K90 的 `darwin/darwin_var/darwin_nvram` 布局不能直接套用。此仓库不
 | tools | 本机适用的构建、只读检查和无人值守调试入口 |
 | docs | 本机的进度、适配边界、分析与操作说明 |
 | local | 忽略的本地配置、源码准备树、日志和镜像 |
+
+kernel/userland 本机改动已直接提交到各自 `songyuan` 分支，不需要导出后才能看到修改。`patches/` 保留历史复现，不能再次应用到已集成分支；构建隔离工具会自动识别这一状态。触控使用与旧工程一致的私有 PRAM 固件，见 [触控记录](docs/progress/2026-12-12-touch.md)。
 
 子模块来源与提交见 [sources.lock.json](sources.lock.json)，版权说明见 [NOTICE.md](NOTICE.md)。
 

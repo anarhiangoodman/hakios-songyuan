@@ -1,0 +1,457 @@
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_touch.c b/xnu/files/bsd/dev/songyuan/songyuan_touch.c
+index 9fc0688..d3e13dc 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_touch.c
++++ b/xnu/files/bsd/dev/songyuan/songyuan_touch.c
+@@ -1,5 +1,5 @@
+ /* songyuan SM8850 FocalTech SPI/GPI port, extracted from the restored pre-UniXNU HakiOS work.
+- * Candidate only: DT parameters must be rechecked and DMA quiescence validated before hardware enable. */
++ * Explicit opt-in only; see docs/songyuan-touch.md for the offline validation boundary. */
+ #include <kern/clock.h>
+ #include <kern/thread.h>
+ #include <libkern/libkern.h>
+@@ -22,6 +22,9 @@ extern kern_return_t thread_terminate(thread_t thread);
+ #define say(...) annibale_tl("dtouch: " __VA_ARGS__)
+ 
+ static vm_offset_t tlmm, gcc, se, rsc, cmd_db;
++static bool sy_stopping, sy_gpi_owned;
++static bool songyuan_touch_cleanup(void);
++bool songyuan_touch_return_safe(void);
+ 
+ static inline uint32_t
+ rd(vm_offset_t address)
+@@ -299,6 +302,20 @@ static vm_offset_t sy_gpi, sy_smmu, sy_dma;
+ static uint64_t sy_dma_pa;
+ static uint32_t sy_wp[2], sy_evrp;
+ static bool sy_gpi_dead;
++static struct { unsigned slot; uint32_t smr, s2cr; } sy_saved_smmu[2];
++static unsigned sy_saved_smmu_count;
++
++static bool
++sy_smmu_sync(void)
++{
++	__asm__ volatile("dsb sy" ::: "memory");
++	wr(sy_smmu + 0x70, 0); /* SMMUv2 TLBGSYNC / TLBGSTATUS */
++	for (unsigned i = 0; i < 50000; i++) {
++		if (!(rd(sy_smmu + 0x74) & 1u)) return true;
++		sleep_us(1);
++	}
++	return false;
++}
+ 
+ static void
+ sy_gpio_cfg(unsigned pin, unsigned func, unsigned pull, unsigned ma, bool output)
+@@ -346,50 +363,40 @@ sy_gpi_cmd(uint32_t reg, uint32_t v, uint32_t ctx, uint32_t want)
+ 	return false;
+ }
+ 
++/* DMA descriptors contain physical addresses: never borrow UFS's translated context. */
+ static bool
+ sy_smmu_setup(void)
+ {
+ 	const uint16_t sids[2] = { 0x536, 0x523 };
+-	const uint16_t ufs_sid = 0x60;
+-	uint32_t scr0 = rd(sy_smmu + 0x000);
+-	uint32_t nsmr = rd(sy_smmu + 0x020) & 0xffu;
++	uint32_t scr0 = rd(sy_smmu), nsmr = rd(sy_smmu + 0x20) & 0xffu;
+ 	bool wide = (scr0 & (1u << 3)) != 0;
+-	if ((scr0 & 1u) != 0 || (scr0 & (1u << 10)) == 0) {
+-		return true;
+-	}
+-	uint32_t s2cr = 0;
+-	bool found_ufs = false, found_any = false;
++	if (scr0 & 1u) return false; /* global client fault, not bypass */
++	bool unmatched_bypass = !(scr0 & (1u << 10));
++	if (nsmr == 0 || nsmr > 128) return false;
+ 	uint32_t mask = wide ? 0xffffu : 0x7fffu;
+-	for (unsigned i = 0; i < nsmr && (0x800 + 4 * i) < 0xc00; i++) {
+-		uint32_t smr = rd(sy_smmu + 0x800 + 4 * i);
+-		uint32_t cur = rd(sy_smmu + 0xc00 + 4 * i);
+-		bool valid = wide ? ((cur & (1u << 10)) != 0) : ((smr & 0x80000000u) != 0);
+-		if (!valid) continue;
+-		uint32_t type = (cur >> 16) & 3u;
+-		if ((((uint32_t)ufs_sid ^ smr) & ~(smr >> 16) & mask) == 0 && type <= 1u) {
+-			s2cr = cur; found_ufs = true;
+-		} else if (!found_ufs && !found_any && type <= 1u) {
+-			s2cr = cur; found_any = true;
+-		}
+-	}
+-	if (!found_ufs && !found_any) {
+-		s2cr = (1u << 16) | (wide ? (1u << 10) : 0u);
+-	}
+ 	for (unsigned j = 0; j < 2; j++) {
+-		unsigned i, freei = ~0u;
+-		for (i = 0; i < nsmr && (0x800 + 4 * i) < 0xc00; i++) {
+-			uint32_t smr = rd(sy_smmu + 0x800 + 4 * i);
+-			uint32_t cur = rd(sy_smmu + 0xc00 + 4 * i);
+-			bool valid = wide ? ((cur & (1u << 10)) != 0) : ((smr & 0x80000000u) != 0);
++		unsigned freei = ~0u; bool found = false;
++		for (unsigned i = 0; i < nsmr; i++) {
++			uint32_t smr = rd(sy_smmu + 0x800 + 4*i), cur = rd(sy_smmu + 0xc00 + 4*i);
++			bool valid = wide ? !!(cur & (1u << 10)) : !!(smr & 0x80000000u);
+ 			if (!valid) { if (freei == ~0u) freei = i; continue; }
+-			if ((((uint32_t)sids[j] ^ smr) & ~(smr >> 16) & mask) == 0) break;
++			if (((sids[j] ^ smr) & ~(smr >> 16) & mask) == 0) {
++				if (((cur >> 16) & 3u) != 1u) return false;
++				found = true; break;
++			}
+ 		}
+-		if (i < nsmr && (0x800 + 4 * i) < 0xc00) continue;
++		if (found || unmatched_bypass) continue;
+ 		if (freei == ~0u) return false;
+-		wr(sy_smmu + 0xc00 + 4 * freei, s2cr | (wide ? (1u << 10) : 0u));
+-		wr(sy_smmu + 0x800 + 4 * freei, (wide ? 0u : 0x80000000u) | sids[j]);
+-	}
+-	return true;
++		unsigned n = sy_saved_smmu_count++;
++		sy_saved_smmu[n].slot = freei;
++		sy_saved_smmu[n].smr = rd(sy_smmu + 0x800 + 4*freei);
++		sy_saved_smmu[n].s2cr = rd(sy_smmu + 0xc00 + 4*freei);
++		/* Exact SID, BYPASS; preserve the displaced invalid slot for hand-back. */
++		if (wide) wr(sy_smmu + 0x800 + 4*freei, sids[j]);
++		wr(sy_smmu + 0xc00 + 4*freei, (1u << 16) | (wide ? (1u << 10) : 0));
++		if (!wide) wr(sy_smmu + 0x800 + 4*freei, 0x80000000u | sids[j]);
++	}
++	return sy_smmu_sync();
+ }
+ 
+ static bool
+@@ -465,7 +472,7 @@ sy_tre(unsigned k, uint32_t d0, uint32_t d1, uint32_t d2, uint32_t d3)
+ static bool
+ sy_gpi_spi(const uint8_t *tx, uint8_t *rx, uint32_t n)
+ {
+-	if (sy_gpi_dead || n == 0 || n > 4096) return false;
++	if (sy_stopping || sy_gpi_dead || n == 0 || n > 4096) return false;
+ 	uint8_t *txb = (uint8_t *)(sy_dma + SY_TXB_OFF);
+ 	uint8_t *rxb = (uint8_t *)(sy_dma + SY_RXB_OFF);
+ 	if (tx) memcpy(txb, tx, n); else memset(txb, 0xff, n);
+@@ -484,6 +491,8 @@ sy_gpi_spi(const uint8_t *tx, uint8_t *rx, uint32_t n)
+ 	for (unsigned us = 0; us < 50000; us++) {
+ 		uint32_t hw = rd(sy_gpi + SY_GPI_EV + 0x10);
+ 		bool bad = false;
++		if (hw < (uint32_t)sy_dma_pa + SY_EV_OFF ||
++		    hw >= (uint32_t)sy_dma_pa + SY_EV_OFF + SY_EVRING_LEN * 16 || (hw & 15u)) break;
+ 		while (hw != (uint32_t)sy_dma_pa + SY_EV_OFF + 16 * sy_evrp) {
+ 			uint32_t off = SY_EV_OFF + 16 * sy_evrp;
+ 			sy_dma_sync(off, 16);
+@@ -505,7 +514,7 @@ sy_gpi_spi(const uint8_t *tx, uint8_t *rx, uint32_t n)
+ 		}
+ 		sleep_us(1);
+ 	}
+-	if (!sy_gpi_init()) sy_gpi_dead = true;
++	if (!sy_stopping && !sy_gpi_init()) sy_gpi_dead = true;
+ 	return false;
+ }
+ 
+@@ -612,7 +621,7 @@ sy_fts_read(uint8_t addr, uint8_t *out, uint32_t len)
+ 		}
+ 		uint16_t exp = sy_fts_crc(rx + 10, len);
+ 		uint16_t got = (uint16_t)(rx[10 + len] | (rx[10 + len + 1] << 8));
+-		if (exp == got) {
++		if ((rx[3] & 0xa0) == 0 && exp == got) {
+ 			memcpy(out, rx + 10, len);
+ 			return true;
+ 		}
+@@ -658,11 +667,58 @@ sy_clocks_on(void)
+ 	return false;
+ }
+ 
++struct sy_contact { bool down, seen; uint32_t x, y; };
++static void
++sy_touch_report(struct sy_contact ct[SY_FTS_MAX_TOUCHES], const uint8_t *rep)
++{
++	unsigned fmt = rep[1] >> 4, count = rep[1] & 15u;
++	if ((fmt != 0 && fmt != 2) || count > SY_FTS_MAX_TOUCHES) return;
++	for (uint32_t i = 0; i < SY_FTS_MAX_TOUCHES; i++) ct[i].seen = false;
++	if (count > 0 && count <= SY_FTS_MAX_TOUCHES) {
++		for (uint32_t i = 0; i < count; i++) {
++			const uint8_t *t = (fmt == 2) ? (rep + 4 + 8 * i) : (rep + 2 + 6 * i);
++			uint32_t fid = (t[2] >> 4) & 0x0f;
++			uint32_t ev = (t[0] >> 6) & 0x3;
++			if (fid >= SY_FTS_MAX_TOUCHES || ev == 3) continue;
++			if (ev == 1) {
++				ct[fid].seen = true;
++				if (ct[fid].down) {
++					ct[fid].down = false;
++					annibale_touch_post(ANNIBALE_TOUCH_UP, fid, ct[fid].x, ct[fid].y);
++				}
++				continue;
++			}
++			uint32_t rx = ((uint32_t)(t[0] & 0x0f) << 8) | t[1];
++			uint32_t ry = ((uint32_t)(t[2] & 0x0f) << 8) | t[3];
++			if (rx >= SY_MAX_X) rx = SY_MAX_X - 1;
++			if (ry >= SY_MAX_Y) ry = SY_MAX_Y - 1;
++			uint32_t sx = (uint32_t)(((uint64_t)rx * 65535) / (SY_MAX_X - 1));
++			uint32_t sy = (uint32_t)(((uint64_t)ry * 65535) / (SY_MAX_Y - 1));
++			ct[fid].seen = true;
++			if (!ct[fid].down) {
++				ct[fid].down = true;
++				annibale_touch_post(ANNIBALE_TOUCH_DOWN, fid, sx, sy);
++			} else if (ct[fid].x != sx || ct[fid].y != sy) {
++				annibale_touch_post(ANNIBALE_TOUCH_MOVE, fid, sx, sy);
++			}
++			ct[fid].x = sx;
++			ct[fid].y = sy;
++		}
++	}
++	for (uint32_t i = 0; i < SY_FTS_MAX_TOUCHES; i++) {
++		if (!ct[i].seen && ct[i].down) {
++			ct[i].down = false;
++			annibale_touch_post(ANNIBALE_TOUCH_UP, i, ct[i].x, ct[i].y);
++		}
++	}
++}
++
+ static void
+ songyuan_touch_thread(__unused void *arg, __unused wait_result_t wres)
+ {
+ 	uint32_t poll_us = 4000;
+ 	PE_parse_boot_argn("touch_poll_us", &poll_us, sizeof(poll_us));
++	if (poll_us < 1000 || poll_us > 20000) poll_us = 4000;
+ 
+ 	tlmm = ml_io_map(TLMM_PHYS, TLMM_SIZE);
+ 	gcc = ml_io_map(GCC_PHYS, SY_GCC_SIZE);
+@@ -671,8 +727,7 @@ songyuan_touch_thread(__unused void *arg, __unused wait_result_t wres)
+ 	cmd_db = ml_io_map_wcomb(CMD_DB_PHYS, CMD_DB_SIZE);
+ 	if (!tlmm || !gcc || !se || !rsc || !cmd_db) {
+ 		say("songyuan: could not map registers\n");
+-		thread_terminate(current_thread());
+-		return;
++		goto done;
+ 	}
+ 	uint32_t id = rd(rsc);
+ 	if ((id >> 16 & 0xff) >= 3) {
+@@ -690,8 +745,7 @@ songyuan_touch_thread(__unused void *arg, __unused wait_result_t wres)
+ 	sleep_ms(10);
+ 
+ 	if (!sy_clocks_on()) {
+-		thread_terminate(current_thread());
+-		return;
++		goto done;
+ 	}
+ 	sy_gpio_cfg(SY_PIN_MISO, 1, PULL_DOWN, 4, false);
+ 	sy_gpio_cfg(SY_PIN_MOSI, 1, PULL_NONE, 4, false);
+@@ -703,8 +757,7 @@ songyuan_touch_thread(__unused void *arg, __unused wait_result_t wres)
+ 
+ 	if ((rd(GENI_FW_REVISION_RO) >> 8 & 0xff) != 1) {
+ 		say("songyuan: SE fw %#x is not SPI\n", rd(GENI_FW_REVISION_RO));
+-		thread_terminate(current_thread());
+-		return;
++		goto done;
+ 	}
+ 	wr(SE_GSI_EVENT_EN, 0);
+ 	wr(GENI_M_IRQ_CLEAR, 0xffffffffu);
+@@ -723,22 +776,26 @@ songyuan_touch_thread(__unused void *arg, __unused wait_result_t wres)
+ 
+ 	sy_smmu = ml_io_map(SY_APPS_SMMU_PHYS, 0x1000);
+ 	sy_gpi = ml_io_map(SY_GPI_PA, 0x4000);
+-	if (!sy_smmu || !sy_gpi || !sy_smmu_setup()) {
++	if (!sy_smmu || !sy_gpi) {
++		say("songyuan: SMMU/GPI map failed\n"); goto done;
++	}
++	if (sy_gstate(SY_GPI_CH(0)) || sy_gstate(SY_GPI_CH(1)) || sy_gstate(SY_GPI_EV)) {
++		say("songyuan: GPI is not unallocated; refusing ownership\n"); goto done;
++	}
++	if (!sy_smmu_setup()) {
+ 		say("songyuan: SMMU/GPI map failed\n");
+-		thread_terminate(current_thread());
+-		return;
++		goto done;
+ 	}
+ 	if (kmem_alloc_contig(kernel_map, &sy_dma, SY_DMA_SIZE, PAGE_MASK, 0, 0,
+ 	    KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
+ 		say("songyuan: DMA alloc failed\n");
+-		thread_terminate(current_thread());
+-		return;
++		goto done;
+ 	}
+ 	sy_dma_pa = kvtophys(sy_dma);
++	sy_gpi_owned = true;
+ 	if (!sy_dma_pa || !sy_gpi_init()) {
+ 		say("songyuan: GPI init failed (dma_pa=%#llx)\n", sy_dma_pa);
+-		thread_terminate(current_thread());
+-		return;
++		goto done;
+ 	}
+ 	say("songyuan: GPI DMA ready (pa=%#llx, sel=%u)\n", sy_dma_pa, se_clock_select);
+ 	uint8_t idh = 0, idl = 0, fw = 0;
+@@ -746,7 +803,7 @@ songyuan_touch_thread(__unused void *arg, __unused wait_result_t wres)
+ 		uint64_t fw_len = 0;
+ 		const uint8_t *fw_buf = annibale_image_file("fw", "focaltech_ts_fw_songyuan.bin", &fw_len, NULL);
+ 		say("songyuan: chip not in FW mode (id=%02x%02x), loading PRAM fw (%llu bytes)\n", idh, idl, fw_len);
+-		if (fw_buf != NULL && fw_len > 0x120) {
++		if (fw_buf != NULL && fw_len > 0x120 && fw_len <= 0x1000000u) {
+ 			uint8_t aa = 0xaa, bid[2] = { 0 };
+ 			gpio_set(SY_PIN_RESET, false);
+ 			sleep_ms(5);
+@@ -781,19 +838,20 @@ songyuan_touch_thread(__unused void *arg, __unused wait_result_t wres)
+ 	}
+ 	(void)sy_fts_read(0xa6, &fw, 1);
+ 	uint8_t zero = 0, raw_reg = 0xff;
+-	(void)sy_fts_write(0x9e, &zero, 1);
++	if (!sy_fts_write(0x9e, &zero, 1)) goto done;
+ 	sleep_ms(10);
+-	(void)sy_fts_read(0x9e, &raw_reg, 1);
++	if (!sy_fts_read(0x9e, &raw_reg, 1) || raw_reg != 0) {
++		say("songyuan: failed to exit THP/raw mode\n"); goto done;
++	}
+ 	say("songyuan: FocalTech IC %02x%02x fw %#x reg9e=%#x (se_hz=%u, int=%u)\n", idh, idl, fw, raw_reg, se_source_hz, gpio_get(SY_PIN_INT));
+ 	if (idh != 0x58 || idl != 0x83) {
+-		thread_terminate(current_thread());
+-		return;
++		goto done;
+ 	}
+ 
+-	struct { bool down, seen; uint32_t x, y; } ct[SY_FTS_MAX_TOUCHES] = { 0 };
++	struct sy_contact ct[SY_FTS_MAX_TOUCHES] = { 0 };
+ 	uint8_t rep[SY_FTS_REPORT_LEN];
+-	unsigned logged = 0, raw_logged = 0;
+-	for (;;) {
++	unsigned raw_logged = 0;
++	while (!sy_stopping) {
+ 		if (sy_fts_read(0x01, rep, sizeof(rep))) {
+ 			if (rep[0] == 0xa5 && (rep[1] >> 4) == 5) {
+ 				sleep_us(poll_us);
+@@ -801,64 +859,67 @@ songyuan_touch_thread(__unused void *arg, __unused wait_result_t wres)
+ 			}
+ 			uint32_t fmt = (rep[1] >> 4) & 0x0f;
+ 			uint32_t count = rep[1] & 0x0f;
++			if ((fmt != 0 && fmt != 2) || count > SY_FTS_MAX_TOUCHES) {
++				sleep_us(poll_us); continue;
++			}
+ 			if (count != 0 && count <= SY_FTS_MAX_TOUCHES && raw_logged++ < 6) {
+ 				say("songyuan: rep fmt=%u cnt=%u bytes=%02x %02x | %02x %02x %02x %02x %02x %02x\n",
+ 				    fmt, count, rep[0], rep[1], rep[4], rep[5], rep[6], rep[7], rep[8], rep[9]);
+ 			}
+-			for (uint32_t i = 0; i < SY_FTS_MAX_TOUCHES; i++) ct[i].seen = false;
+-			if (count > 0 && count <= SY_FTS_MAX_TOUCHES) {
+-				for (uint32_t i = 0; i < count; i++) {
+-					const uint8_t *t = (fmt == 2) ? (rep + 4 + 8 * i) : (rep + 2 + 6 * i);
+-					uint32_t fid = (t[2] >> 4) & 0x0f;
+-					uint32_t ev = (t[0] >> 6) & 0x3;
+-					if (fid >= SY_FTS_MAX_TOUCHES || ev == 3) continue;
+-					if (ev == 1) {
+-						ct[fid].seen = true;
+-						if (ct[fid].down) {
+-							ct[fid].down = false;
+-							annibale_touch_post(ANNIBALE_TOUCH_UP, fid, ct[fid].x, ct[fid].y);
+-						}
+-						continue;
+-					}
+-					uint32_t rx = ((uint32_t)(t[0] & 0x0f) << 8) | t[1];
+-					uint32_t ry = ((uint32_t)(t[2] & 0x0f) << 8) | t[3];
+-					if (rx >= SY_MAX_X) rx = SY_MAX_X - 1;
+-					if (ry >= SY_MAX_Y) ry = SY_MAX_Y - 1;
+-					uint32_t sx = (uint32_t)(((uint64_t)rx * 65535) / (SY_MAX_X - 1));
+-					uint32_t sy = (uint32_t)(((uint64_t)ry * 65535) / (SY_MAX_Y - 1));
+-					ct[fid].seen = true;
+-					if (!ct[fid].down) {
+-						ct[fid].down = true;
+-						annibale_touch_post(ANNIBALE_TOUCH_DOWN, fid, sx, sy);
+-						if (logged++ < 12) {
+-							say("songyuan: touch down id=%u (%u,%u -> %u,%u)\n", fid, rx, ry, sx, sy);
+-						}
+-					} else if (ct[fid].x != sx || ct[fid].y != sy) {
+-						annibale_touch_post(ANNIBALE_TOUCH_MOVE, fid, sx, sy);
+-					}
+-					ct[fid].x = sx;
+-					ct[fid].y = sy;
+-				}
+-			}
+-			for (uint32_t i = 0; i < SY_FTS_MAX_TOUCHES; i++) {
+-				if (!ct[i].seen && ct[i].down) {
+-					ct[i].down = false;
+-					annibale_touch_post(ANNIBALE_TOUCH_UP, i, ct[i].x, ct[i].y);
+-				}
+-			}
++			sy_touch_report(ct, rep);
+ 		}
+ 		sleep_us(poll_us);
+ 	}
++done:
++	if (!songyuan_touch_cleanup()) say("songyuan: touch cleanup held; loader must retain memory\n");
++	thread_terminate(current_thread());
++}
++
++/* Called only after other CPUs have stopped and interrupts are masked. No sleeping locks. */
++static bool
++songyuan_touch_cleanup(void)
++{
++	sy_stopping = true;
++	__asm__ volatile("dsb sy" ::: "memory");
++	if (sy_gpi_owned) {
++		/* Stop channel execution before disabling SE completions/event-ring service. */
++		for (unsigned k = 0; k < 2; k++) {
++			uint32_t state = sy_gstate(SY_GPI_CH(k));
++			if (state == 2 && !sy_gpi_cmd(0x08, (2u << 24)|k, SY_GPI_CH(k), 3)) return false;
++			if (sy_gstate(SY_GPI_CH(k))) {
++				if (!sy_gpi_cmd(0x08, (9u << 24)|k, SY_GPI_CH(k), 1)) return false;
++				if (!sy_gpi_cmd(0x08, (10u << 24)|k, SY_GPI_CH(k), 0)) return false;
++			}
++		}
++		wr(SE_GSI_EVENT_EN, 0);
++		if (sy_gstate(SY_GPI_EV)) {
++			if (!sy_gpi_cmd(0x10, 9u << 24, SY_GPI_EV, 1)) return false;
++			if (!sy_gpi_cmd(0x10, 10u << 24, SY_GPI_EV, 0)) return false;
++		}
++		sy_gpi_owned = false;
++	}
++	/* Restore SMMU only after all DMA is unallocated, preserving ownership on error. */
++	while (sy_saved_smmu_count) {
++		unsigned n = sy_saved_smmu_count-1, i = sy_saved_smmu[n].slot;
++		wr(sy_smmu + 0xc00 + 4*i, sy_saved_smmu[n].s2cr);
++		wr(sy_smmu + 0x800 + 4*i, sy_saved_smmu[n].smr);
++		if (!sy_smmu_sync() || rd(sy_smmu+0xc00+4*i) != sy_saved_smmu[n].s2cr ||
++		    rd(sy_smmu+0x800+4*i) != sy_saved_smmu[n].smr) return false;
++		sy_saved_smmu_count--;
++	}
++	return true;
++}
++
++bool
++songyuan_touch_return_safe(void)
++{
++	return songyuan_touch_cleanup();
+ }
+ 
+ void songyuan_touch_init(void)
+ {
+-    uint32_t enabled=0;thread_t thread;
+-    if(PE_parse_boot_argn("songyuantouch",&enabled,sizeof(enabled)) && enabled &&
+-#ifdef SONGYUAN_TOUCH_EXPERIMENTAL
+-       1 &&
+-#else
+-       0 && /* no DMA handback contract yet: cannot enable from boot args */
+-#endif
+-       kernel_thread_start(songyuan_touch_thread,NULL,&thread)==KERN_SUCCESS) thread_deallocate(thread);
++	uint32_t enabled = 0; thread_t thread;
++	if (PE_parse_boot_argn("songyuantouch", &enabled, sizeof(enabled)) && enabled &&
++	    kernel_thread_start(songyuan_touch_thread, NULL, &thread) == KERN_SUCCESS)
++		thread_deallocate(thread);
+ }
+diff --git a/xnu/files/osfmk/arm64/loader_return.c b/xnu/files/osfmk/arm64/loader_return.c
+index 9c66319..921fc4e 100644
+--- a/xnu/files/osfmk/arm64/loader_return.c
++++ b/xnu/files/osfmk/arm64/loader_return.c
+@@ -828,9 +828,13 @@ loader_return(void)
+ #else
+ 	bool cpus_stopped = true;
+ #endif
++	bool touch_quiesced = true;
+ 	bool gpu_quiesced = true;
+ #ifdef SONGYUAN_PORT
+ 	extern bool songyuan_gpu_return_safe(void);
++	extern bool songyuan_touch_return_safe(void);
++	(void)ml_set_interrupts_enabled(FALSE);
++	touch_quiesced = cpus_stopped && songyuan_touch_return_safe();
+ 	gpu_quiesced = cpus_stopped && songyuan_gpu_return_safe();
+ #endif
+ 	bool ufs_quiesced = cpus_stopped && annibale_ufs_quiesce();
+@@ -870,7 +874,7 @@ loader_return(void)
+ 	hv_wdt_pet_NOW();
+ 	/* reason 3 keeps loader memory held even if every kernel CPU is off. */
+ 	uint64_t held_device = !iris_quiesced ? 9 : !cam_quiesced ? 10 : !modem_quiesced ? 4 : !its_quiesced ? 11 :
+-	    !display_quiesced ? 12 : !ufs_quiesced ? 13 : !gpu_quiesced ? 14 : 0;
++	    !display_quiesced ? 12 : !ufs_quiesced ? 13 : !gpu_quiesced ? 14 : !touch_quiesced ? 15 : 0;
+ 	loader_jump(held_device == 0 ? 0 : 3, held_device);
+ }
+ 

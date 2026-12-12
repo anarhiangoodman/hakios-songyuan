@@ -8,6 +8,8 @@
 
 ## 2. 准备固定源码
 
+更新：kernel/userland 已直接集成本机修改并提交到各自 songyuan 分支。实际源码可直接在 hackios-xnu-kernel 与 hackios-xnu-userland 查看、构建，无须导出。下方 prepare-runtime 命令仅用于可选的隔离构建与回归检查，已集成提交会跳过重复打补丁；不能手工再次叠加 runtime.series。最新触控构建与验收范围见 [触控记录](progress/2026-12-12-touch.md)。
+
 ```sh
 python3 tools/prepare-runtime.py --out local/builds/runtime-new
 cd local/builds/runtime-new/hackios-xnu-kernel

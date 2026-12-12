@@ -137,3 +137,7 @@ Keychains 权限修复后，同轮日志确认 SpringBoard 完成启动、成为
 ## 24. 离线 APFS 与 Setup 审计（2026-12-12）
 
 本轮无设备访问。0017 限制写 blockmap 登记到 VM 页边界，满表预留失败返回 EBUSY 而不再忘记未完成记录；完整内核编译、15 项主机测试及 payload 离线契约检查通过，尚未上机确认写回超时消失。Setup 动态启动未被 LaunchDaemon 日志覆盖，新增 --setup-diagnostics 定向接入现有 exec 日志能力；白屏根因仍待场景错误和服务回溯闭环。三个源码副本可离线导出，明确区分已应用 kernel/userland 补丁与尚未移植/编译的 TrollStore；触控继续关闭，完整 Metal、120 Hz 未验收。详见 [离线审计](analysis/OFFLINE-SETUP-APFS.md)。
+
+## 25. 触控恢复与源码直接提交（2026-12-12）
+
+按旧版 hakios-arm64e-songyuan 恢复核对 FocalTech PRAM/THP/报告链路，新增固件打包、显式触控开关、异常报告处理、GPI 停止和 SMMU 所有权/归还候选。内核编译及 18 项主机测试通过，触控 payload 离线校验通过；未访问设备，真实触控和归还尚未验收。按用户要求，累计本机修改已直接提交到 kernel/userland 各自 songyuan 分支，父仓库固定新提交并防止重复打补丁，没有推送。详见 [触控记录](progress/2026-12-12-touch.md)。

@@ -2,7 +2,7 @@
 
 ## 1. 范围
 
-这是独立的 songyuan/SM8850 移植工作区。上游版本由 sources.lock.json 固定，子模块保持干净，设备修改以 patches/ 和 devices/songyuan/ 保存，在 local/ 中准备构建树。先读 README.md、docs/STATUS.md、docs/plan/PORTING.md 和 docs/DEBUGGING.md。上游文档固定在 upstream/k90-workspace，不把其 K90 实测结论写成 songyuan 已支持。
+这是独立的 songyuan/SM8850 移植工作区。上游版本由 sources.lock.json 固定，用户已要求 kernel/userland 的本机修改直接提交到各自 songyuan 分支，保持已提交的子模块干净；sources.lock.json 固定这些集成提交并保留上游基线。patches/ 留作历史复现，不能重复应用到已集成源码；local/ 仅放构建产物。先读 README.md、docs/STATUS.md、docs/plan/PORTING.md 和 docs/DEBUGGING.md。上游文档固定在 upstream/k90-workspace，不把其 K90 实测结论写成 songyuan 已支持。
 
 ## 2. 设备与存储
 
