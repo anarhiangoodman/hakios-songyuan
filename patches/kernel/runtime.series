@@ -23,3 +23,6 @@
 0024-songyuan-apfs-cluster-wrapper.patch
 0025-songyuan-apfs-map-before-admission.patch
 0026-songyuan-apfs-withdraw-blocking-experiments.patch
+0027-songyuan-apfs-mapping-intervals.patch
+0028-songyuan-touch-poll-yield.patch
+0029-songyuan-revert-equivalent-poll-delay.patch

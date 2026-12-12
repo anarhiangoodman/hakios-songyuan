@@ -155,3 +155,7 @@ Keychains 权限修复后，同轮日志确认 SpringBoard 完成启动、成为
 ## 29. APFS 写回排查与失败实验撤回（2026-12-13）
 
 已直接提交 kernel/songyuan 的完成上下文、真实进展计数/错误屏障、睡前重查与 UPL wrapper/cluster 子 I/O 计数修正。25 项主机测试通过。四轮真机未完成压力验收：首版持续迁移仍触发总期限；持锁排空及预映射方案均复现 fsync 超时，最后固定为 1 个未发送映射、0 在途 I/O，线程栈位于 apfs_wio_drain。已通过 fb3ac04/c6510bb 撤回这两个阻塞实验，保留完成通知和诊断修正，不将超时当成功、不丢弃待写映射。最终源码 c6510bb，APFS 超时仍未解决，持久化读回未验收；没有重分区、格式化 Data 或刷 boot。详见 [写回记录](progress/2026-12-13-apfs-writeback.md)。
+
+## 30. GitHub 契约核对与旧版桌面对照（2026-12-13）
+
+核对 Apple XNU 与 K90 APFS 源码，修正待发送映射重复登记/重复扣减为区间集合运算（013bb0b）；随机参考模型及 25 项测试通过，内核已构建。相同持久化 Data 压力测试仍有 6 次超时，尚未解决；没有删映射或跳过屏障。触控延时替换 IOSleep 的实验经核对发现语义等价，已撤回（最终 kernel 4b2bcf4）。旧 hakios-arm64e-songyuan 使用 ramfs Data，并有 SpringBoard 激活/拒绝 Setup 钩子，因此历史桌面、图标与设置可用不代表当前原生引导和持久化 APFS 已通过；用户的历史桌面实测保留为有效对照，不能因恢复树后来编译失败而否定。详见 [源码对照](analysis/APFS-BLOCKMAP-CONTRACT.md)。

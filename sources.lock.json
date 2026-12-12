@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "c6510bb4a411f7d7435e1f2e4229f0b0058f4d1b",
+      "commit": "4b2bcf4bb203f26570585a8ad35f505f9bcd6712",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -114,6 +114,18 @@
         {
           "file": "0026-songyuan-apfs-withdraw-blocking-experiments.patch",
           "sha256": "6fcec1d566a3286e31b1c0da51731ce710b635c6a13a16353adbbef3be29c3fd"
+        },
+        {
+          "file": "0027-songyuan-apfs-mapping-intervals.patch",
+          "sha256": "fbb3973f4c79f663a97a30e02ce4916e2bbad546110eb4c11a861ffb973e2746"
+        },
+        {
+          "file": "0028-songyuan-touch-poll-yield.patch",
+          "sha256": "4556ea42963f955bf06368d62db4d06f2a8ad12decc7dd78e7370b56fcedc256"
+        },
+        {
+          "file": "0029-songyuan-revert-equivalent-poll-delay.patch",
+          "sha256": "94a8b742f76018eb02b9160421fa40c968340907b8000d353f87debb66f11c05"
         }
       ]
     },
