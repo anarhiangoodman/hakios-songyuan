@@ -1,0 +1,74 @@
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
+index efb8955..ffb93c1 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
+@@ -437,7 +437,7 @@ hakios_gen8_init(void)
+ 	if (level == 0) {
+ 		return;
+ 	}
+-	if (level > 2) {
++	if (level > 3) {
+ 		annibale_tl("songyuan GPU: DMA/service levels disabled pending handback validation\n");
+ 		return;
+ 	}
+@@ -451,8 +451,8 @@ hakios_gen8_init(void)
+ 	annibale_tl("adreno-gen8: starting SM8850 Adreno 840v2 bring-up (target level %u, keep=%u)\n", level, keep);
+ 
+ 	bool ok = gen8_level1();
+-	if (level == 2) {
+-		if (ok) ok = songyuan_gpu_power_probe();
++	if (level == 2 || level == 3) {
++		if (ok) ok = songyuan_gpu_power_probe(level == 3);
+ 		annibale_tl("songyuan GPU: L2 experiment %s\n", ok ? "PASSED" : "FAILED");
+ 		loader_return();
+ 	}
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
+index 5224085..1f56884 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
+@@ -13,7 +13,7 @@ songyuan_gpu_return_safe(void)
+ }
+ 
+ static bool
+-songyuan_gpu_power_probe(void)
++songyuan_gpu_power_probe(bool registers)
+ {
+ 	uint32_t g = g8_rd(gen8_gpucc, GPUCC_CX_GDSCR);
+ 	uint32_t hw = g8_rd(gen8_gpucc, GPUCC_CX_GDS_HW);
+@@ -33,7 +33,28 @@ songyuan_gpu_power_probe(void)
+ 	    GDSCR_PWR_ON, 50000, &on);
+ 	annibale_tl("songyuan GPU: L2 CX power-on %s gdscr=%08x hw=%08x\n",
+ 	    on ? "PASS" : "FAIL", g8_rd(gen8_gpucc, GPUCC_CX_GDSCR), hw);
+-	/* No branch votes were taken. Restore only the collapse bit we changed. */
++	bool branches = true;
++	if (on && registers) {
++		/* The masters stay untouched: no reset release, firmware or translation. */
++		branches = gen8_branch_on(GPUCC_AHB, "probe AHB") &&
++		    gen8_branch_on(GPUCC_SMMU_VOTE, "probe SMMU");
++		if (branches) {
++			vm_offset_t gmu = ml_io_map(gen8_gmu_pa, GMU_SIZE);
++			vm_offset_t sm = ml_io_map(gen8_smmu_pa, SMMU_SIZE);
++			branches = gmu && sm;
++			if (branches) {
++				annibale_tl("songyuan GPU: register probe GMU reset=%08x version=%08x SMMU id0=%08x id1=%08x id2=%08x\n",
++				    g8_rd(gmu, GMU_REG(GMU_CM3_SYSRESET)), g8_rd(gmu, GMU_REG(GMU_CORE_FW_VERSION)),
++				    g8_rd(sm, SMMU_ID0), g8_rd(sm, SMMU_ID1), g8_rd(sm, SMMU_ID2));
++			}
++		}
++		/* Restore only our enable bits, preserving hardware status fields. */
++		g8_wr(gen8_gpucc, GPUCC_SMMU_VOTE,
++		    (g8_rd(gen8_gpucc, GPUCC_SMMU_VOTE) & ~CBCR_CLK_ENABLE) | (smmu & CBCR_CLK_ENABLE));
++		g8_wr(gen8_gpucc, GPUCC_AHB,
++		    (g8_rd(gen8_gpucc, GPUCC_AHB) & ~CBCR_CLK_ENABLE) | (ahb & CBCR_CLK_ENABLE));
++	}
++	/* Restore only the collapse bit we changed. */
+ 	uint32_t now = g8_rd(gen8_gpucc, GPUCC_CX_GDSCR);
+ 	g8_wr(gen8_gpucc, GPUCC_CX_GDSCR,
+ 	    (now & ~GDSCR_SW_COLLAPSE) | (songyuan_gpu_saved_gdscr & GDSCR_SW_COLLAPSE));
+@@ -47,5 +68,5 @@ songyuan_gpu_power_probe(void)
+ 	if (restored) songyuan_gpu_power_owned = false;
+ 	annibale_tl("songyuan GPU: L2 rollback %s hw=%08x; DMA never enabled\n",
+ 	    restored ? "PASS" : "FAIL (loader resources held)", hw);
+-	return on && restored;
++	return on && branches && restored;
+ }
