@@ -17,3 +17,9 @@
 用户要求每隔五分钟截图到电脑，已在本会话创建五分钟截图心跳，截图按上海时间命名并保存到忽略目录 local/rounds/songyuan-normal-smp/screenshots。截图采用 xnuloader 运行态屏幕读回，按实际 1200×2608、4800 字节 stride、BGRA 转 PNG；保留全分辨率，不需要手机触摸操作。观察与截图逐次短暂持有 Device 锁，休眠期间释放，禁止多进程并行传输。截图任务不重启、不 stage、不触发压力测试；设备离线或确认进入可操作桌面后暂停。
 
 原始证据位于 local/rounds/songyuan-normal-smp。进度条尚未完成、APFS 当前零失败、SpringBoard 进程存在是不同层次的事实；后续必须查看实际屏幕和交互结果，不能据其中一个指标宣告进入系统。
+
+## 4. 迁移完成后的采样
+
+同轮 backboardd 日志报告 Migration complete (if performed)，Elapsed time 190.40 seconds；这不代表所有后台迁移或 Setup 完成。稍后 APFS 为 19521 次提交、470785 次数据完成、0 failed / 0 slow drains / 0 data error，采样时 pending maps=0、pending I/O=0，最长排空 3406 ms。说明本次正常多核启动没有复现此前单核超时，但并非故障注入或完整 APFS 验收。
+
+首张截图为白苹果约六分之一进度；约五分钟后的第二张白苹果与进度条消失，画面全黑，不能据此写作进入桌面。进程采样中 Setup、SpringBoard、backboardd、PosterBoard、mobileactivationd 仍存在；Setup 占有 purplebuddy 场景，需继续区分显示休眠与场景未绘制。保持本轮运行，不重启或修改启动流程，五分钟截图任务继续。
