@@ -75,3 +75,9 @@ Android 侧已复核设备为 `songyuan` / `Adreno840v2`，频率表最高 1.2 G
 ## 10. GMU SMMU 上下文往返（2026-12-12）
 
 本机 DT 确认 GMU SID 5；0008 在 CM3 保持复位时创建 bank 1 / slot 2 上下文，仅映射一页测试内存。真机 SCTLR 读回 `0x67`，SMR `0x80000005`，S2CR `0x1`；软件页表遍历匹配物理地址，上下文关闭、TLB 同步和 CX 回滚通过。返回 `returned 26771 0`，Android 重新枚举，根卷清单未变。ID0 的 ATOSNS=1，不支持非安全 ATS 查询；没有执行该查询，也不宣称硬件 DMA 转换已验收。下一步须在匹配固件加载后以真实 GMU 访问验证，当前不启用 Metal 服务。
+
+## 11. GMU 固件与 HFI（2026-12-12）
+
+三轮限时 RAM 测试通过：复位中加载 gen80200，TCM 读回 bad=0，版本 `0x50030027`；GMU 启动 fw_init=`0x100`、HFI status=`0x1`；18 个 GPU/4 个 GMU 性能档、带宽表、CORE_FW_START、START 和 PREPARE_SLUMBER 均获响应。三轮均完成上下文解绑、电源回滚、Android 重新枚举和根卷清单对比。最终返回值分别为 `returned 26804 0`、`returned 26994 0`、`returned 27433 0`。
+
+新增经摘要核验的 RAM 固件辅助卷构建工具，不分发固件。A840v2 单上下文 AnnibaleGPU ABI 已编译接入：实际 scratch fence 和 RPTR 供完成/进度判断，map commit 执行 TLB 同步，未验证的抢占、中断及恢复不作支持声明，图形服务继续关闭。下一批验证 GX 与 CP，然后接入用户态 Metal。

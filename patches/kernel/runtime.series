@@ -5,3 +5,4 @@
 0006-songyuan-gpu-register-probe.patch
 0007-songyuan-smmu-ownership.patch
 0008-songyuan-smmu-context-probe.patch
+0009-songyuan-gmu-firmware-probe.patch
