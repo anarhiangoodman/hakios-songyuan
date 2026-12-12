@@ -1,0 +1,67 @@
+diff --git a/xnu26/patches/91-bsd%kern%kern_exit.c.patch b/xnu26/patches/91-bsd%kern%kern_exit.c.patch
+new file mode 100644
+index 0000000..f586c98
+--- /dev/null
++++ b/xnu26/patches/91-bsd%kern%kern_exit.c.patch
+@@ -0,0 +1,20 @@
++--- a/bsd/kern/kern_exit.c
+++++ b/bsd/kern/kern_exit.c
++@@ -1647,6 +1647,17 @@
++ 	int error = 0;
++ 	bool proc_exiting = false;
++ 
+++#ifdef SONGYUAN_PORT
+++    if (strncmp(p->p_comm, "mobileactivatio", 15)==0) {
+++        const char *why=exit_reason ? exit_reason_get_string_desc(exit_reason) : NULL;
+++        printf("songyuan exit: %s pid %d status %#x namespace %u code %llu reason %.240s\n",
+++            p->p_comm,proc_getpid(p),rv,exit_reason ? exit_reason->osr_namespace : 0,
+++            exit_reason ? exit_reason->osr_code : 0,why ? why : "none");
+++        extern void user_abort_trace(void);
+++        if (p==current_proc()) user_abort_trace();
+++    }
+++#endif
+++
++ #if DEVELOPMENT || DEBUG
++ 	/*
++ 	 * Debug boot-arg: panic here if matching process is exiting with non-zero code.
+diff --git a/xnu26/patches/series b/xnu26/patches/series
+index dced3a1..4477539 100644
+--- a/xnu26/patches/series
++++ b/xnu26/patches/series
+@@ -90,3 +90,4 @@
+ 88-bsd%netinet%in.c.patch
+ 89-bsd%netinet%in_var.h.patch
+ 90-bsd%netinet%raw_ip.c.patch
++91-bsd%kern%kern_exit.c.patch
+diff --git a/xnu/files/osfmk/arm64/user_exception_trace.c b/xnu/files/osfmk/arm64/user_exception_trace.c
+index 4acd984..bdcaf54 100644
+--- a/xnu/files/osfmk/arm64/user_exception_trace.c
++++ b/xnu/files/osfmk/arm64/user_exception_trace.c
+@@ -140,6 +140,27 @@ user_abort_trace(void)
+ 	}
+ 	printf("userabort: %s[%d] aborts, shared cache slide 0x%x; called from:", proc ? proc_name_address(proc) : "?",
+ 	    proc ? proc_pid(proc) : -1, slide);
++#ifdef SONGYUAN_PORT
++    if (proc && strncmp(proc_name_address(proc), "mobileactivatio", 15)==0) {
++        uint64_t tail=get_saved_state_reg(state,3);
++        char context[1537]={0};
++        if (tail>0x100000600ULL && copyin(tail-1024,context,1536)==0) {
++            for(unsigned j=0;j<1536;j++) if(context[j]<32 || context[j]>126) context[j]=' ';
++            printf("activation error context: %.1536s\n",context);
++        }
++        printf("\nactivation trap registers: pc=%llx lr=%llx",
++            (unsigned long long)get_saved_state_pc(state),(unsigned long long)get_saved_state_lr(state));
++        for (unsigned r=0;r<29;r++) {
++            uint64_t value=get_saved_state_reg(state,r);char text[512]={0};vm_size_t n=0;
++            printf(" x%u=%llx",r,(unsigned long long)value);
++            if (plausible_user_address(value) && copyinstr(value,text,sizeof(text),&n)==0 && n>12) {
++                bool ascii=true;for(unsigned j=0;j<12;j++) if(text[j]<32 || text[j]>126) ascii=false;
++                if(ascii) printf(" [%.500s]",text);
++            }
++        }
++        printf("\n");
++    }
++#endif
+ 	fp = (uint64_t)get_saved_state_fp(state);
+ 	for (int depth = 0; depth < 24 && plausible_user_address(fp) && (fp & 7) == 0; depth++) {
+ 		if (copyin((user_addr_t)fp, frame, sizeof(frame)) != 0) {

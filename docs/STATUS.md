@@ -125,3 +125,7 @@ SpringBoard 线程诊断轮已获取主线程与工作线程回溯，主线程�
 ## 21. 长轮迁移推进与 MDM 等待（2026-12-12）
 
 900 秒长轮正常结束、GPU stop PASS、Android 与根卷复核通过。后期 APFS 约 1.69 万次提交，采样为 0 失败及 0 慢速排空。内核栈证明安装阶段仍在实际写入，不能认定此前删除等待是死锁。插件 PC 重新按映射核对，当前停在 MCMDM 的 migrateMDMWithContext:completion: 同步调用；AccessibilityDataMigration 仅为同时加载的插件。mdmd/profiled 已存在，正在收集它们于请求发生时的线程。0015 为按需睡眠线程内核栈诊断，不修改迁移或存储语义。
+
+## 22. mobileactivationd 迁移退出修复（2026-12-12）
+
+0016 退出诊断捕获 SIGTRAP 与 Migration failed → Failed to query keychain。原厂 APFS 元数据确认 Keychains 应为 UID 64、GID 0、0755，模板却生成 root:root，securityd 无法建立数据库。用户态 0003 修复新建模板及既有 Data 目录所有权；真机已生成 keychain-2.db/WAL/SHM，mobileactivationd PID 64 保持运行，未再见原迁移陷阱。当前无定时返回并保持运行，桌面尚未验收；APFS 统计另见 6 次提交失败/慢速排空，仍待修复。14 项测试、离线契约与补丁应用通过。

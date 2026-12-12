@@ -36,6 +36,7 @@ def build(src,kernel,osroot,out):
         for name in sorted(dirs+files):
             path=Path(directory)/name;rel=path.relative_to(osroot);st=path.lstat();target='/'+str(rel)
             mobile='/mobile' in target;uid=gid=501 if mobile else 0
+            if target=='/private/var/Keychains':uid=64;gid=0
             if stat.S_ISDIR(st.st_mode):lines.append(f'd\t{stat.S_IMODE(st.st_mode):o}\t{uid}\t{gid}\t{target}')
             elif stat.S_ISLNK(st.st_mode):lines.append(f'l\t{os.readlink(path)}\t{target}')
             elif stat.S_ISREG(st.st_mode) and st.st_size<=1<<20:

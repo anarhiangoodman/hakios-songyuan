@@ -49,3 +49,11 @@ init 将 Data 卷挂载到 /private/var，首次从原厂模板初始化，后�
 ## 11. 后端采样准备（2026-12-12）
 
 短轮在 SystemAppMigrator 阶段结束，profiled 空闲，mdmd 尚未被请求启动，不能用于解释后期 MDM 阻塞。已扩展诊断为 mdmd/profiled/securityd/trustd，等待后期请求时采集。随后长轮在 Android 身份查询阶段因 ADB 未枚举停止，未发送 RAM boot 或执行新的设备写入；已有部署保留。内核诊断补丁与固定预算、多次采样工具已保存，14 项测试及补丁应用检查通过。
+
+## 12. mobileactivationd 退出定位与 Keychains 所有权（2026-12-12）
+
+退出诊断确认信号 SIGTRAP，原厂 main.cold.8 在 performMigration 失败后调用 os_crash。错误上下文为 Migration failed → Data migration failed → Failed to perform data migration task → Failed to query keychain。securityd 已运行（UID 64），但 Data 的 Keychains 目录为空、模板记录为 root:root 0755。只读查询原厂 OS APFS inode 得到 /private/var/Keychains 的 UID 64、GID 0、0755，证明模板生成时丢失了原厂所有权。
+
+用户态 0003 在 init 模板创建后，将该目录按原厂元数据恢复为 64:0、0755，且作用于已经存在的持久化 Data；失败时停止启动，不放宽全局权限，也不删除数据库或伪造查询结果。build-stage0.py 的同一模板条目同步修正。修正版 init、辅助卷与无定时载荷已编译并通过离线契约检查，正在实测 securityd 数据库创建和 mobileactivationd 存活。原始错误对象内容仅留在 local。
+
+实测更新：修复后 securityd 成功生成 keychain-2.db、WAL 和 SHM；mobileactivationd 以 PID 64 保持运行，原 Migration failed 陷阱未再出现。APFS 同轮仍有 6 次慢速排空/提交失败，不能称为完整存储验收。

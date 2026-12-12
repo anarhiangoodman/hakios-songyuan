@@ -1,0 +1,20 @@
+diff --git a/userland/src/boot/init_mount.inc b/userland/src/boot/init_mount.inc
+index b09a894..e035e43 100644
+--- a/userland/src/boot/init_mount.inc
++++ b/userland/src/boot/init_mount.inc
+@@ -362,6 +362,15 @@ mount_writable(void)
+ 		}
+ 		line = end + 1;
+ 	}
++#ifdef SONGYUAN_PORT
++    /* Stock 23G90 /private/var/Keychains is uid 64, gid 0, mode 0755.
++     * securityd runs as uid 64 and must create its database on retained Data. */
++    if (ok && (chown("/private/var/Keychains",64,0)!=0 ||
++        chmod("/private/var/Keychains",0755)!=0)) {
++        printf("Keychains ownership repair failed: %s\n",strerror(errno));
++        return 0;
++    }
++#endif
+ 	/*
+ 	 * logd takes a log directory without this marker for one left by an
+ 	 * older system, to be converted by logd_helper; these are brand new.
