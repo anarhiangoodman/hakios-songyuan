@@ -51,6 +51,9 @@ def validate(userland,stage0,payload=None):
     if b'/annibale/lib/libannibale-sb26.dylib' not in read('/etc/inject.conf'):raise ValueError('missing inject configuration')
     skeleton=read('/etc/var.skel')
     if not skeleton or len(skeleton)>=131072:raise ValueError('invalid RAM Data skeleton size')
+    for path in ['/var/keybags/persona.kb','/var/mobile/Library/Preferences/com.apple.coreanimation.plist']:
+        entry=aux.lookup(path)
+        if entry is not None:plistlib.loads(aux.inode(entry[0]).contents())
     report['launchd_jobs']=len(cache);report['ram_data_skeleton_bytes']=len(skeleton)
     if payload:
         meta=json.loads(payload.with_suffix('.json').read_text())

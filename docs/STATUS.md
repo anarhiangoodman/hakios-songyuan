@@ -12,14 +12,14 @@
 | UEFI | songyuan 固件曾 RAM 启动成功 | 本轮复用已验证 FD，未移植 K90 的 annibale UEFI |
 | loader/USB | 日志与载荷上传可用 | 平台、屏幕、日志、只读命令限制真机通过 |
 | 自动恢复 | 旧 loader 曾可回 Android | PSCI 修正版真机往返通过；看门狗失联兜底未单独验收 |
-| SHNGROOT 根卷 | 现有 unixnu 的 OS/SystemOS 只读挂载和切根通过 | 两窗口发布、OS 挂载与切根真机通过；SystemOS 挂载点修复待实测 |
+| SHNGROOT 根卷 | 现有 unixnu 的 OS/SystemOS 只读挂载和切根通过 | OS 切根、SystemOS graft 与共享缓存绑定真机通过 |
 | Data | RAM ramfs 初始化通过；不持久化 | RAM Data 已编译并通过主机控制流测试，不初始化磁盘 |
-| launchd/桌面 | launchd 可运行；RAM Data 后继续到 watchdogd 退出 | 新内核/init 已运行；SystemOS 失败，在 launchd 前停止 |
+| launchd/桌面 | launchd 可运行；RAM Data 后继续到 watchdogd 退出 | 原生 launchd、SpringBoard/backboardd 连接通过；图形上下文失败，白苹果 |
 | GPU/Metal | 历史 840v2 接入未达预期 | K90 A830 不能直接启用，未移植 |
 | 触摸 | 历史 FocalTech 8 字节点解析 | 独立候选编译通过；DMA 归还未验收，保持关闭 |
 | Wi-Fi/音频/相机/基带 | 不作完成声明 | 全部关闭，待独立识别与移植 |
 | TrollStore | 未验收 | 固定源码，未构建或安装 |
-| 实时 shell | 旧日志通道不能代替 shell | annsh/内核邮箱已编译，主机协议测试通过，待真机 |
+| 实时 shell | 旧日志通道不能代替 shell | annsh ps 真机完成并返回 exit 0 |
 
 ## 3. 现有设备存储
 
@@ -37,5 +37,7 @@
 当前设备不在 ADB/Fastboot 列表，首次内核预检在任何重启或载荷传输之前停止。离线候选和复现步骤见 [运行态构建](BUILD-RUNTIME.md) 与 [本轮记录](progress/2026-12-12-runtime-candidate.md)。
 
 SystemOS 挂载点修正版已通过新目录补丁应用、loader/用户态重建、两个 APFS 独立结构及逐文件校验，未再次启动设备。详见 [离线校验记录](progress/2026-12-12-offline-validation.md)。
+
+随后三轮限时真机测试已通过 SystemOS 与原生用户态启动，目前阻塞为 WindowServer 无法初始化 Metal/OpenGLES；本批结束已返回 Android，详见 [用户态定位](progress/2026-12-12-native-userland.md)。早期候选失败记录保留，以上述后续结果为当前状态。
 
 详细边界见 [移植计划](plan/PORTING.md)，首轮实测见 [阶段记录](progress/2026-12-12-bootstrap.md)。

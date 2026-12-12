@@ -45,6 +45,14 @@ def build(src,kernel,osroot,out):
     for name in ['db/diagnostics','db/diagnostics/timesync','db/uuidtext','mobile/tmp','run','tmp']:
         path='/private/var/'+name
         if not any(line.split('\t')[4:5]==[path] for line in lines):lines.append(f'd\t755\t{501 if name.startswith("mobile/") else 0}\t{501 if name.startswith("mobile/") else 0}\t{path}')
+    # Match upstream's empty persona manifest for a fresh RAM Data volume.
+    persona=aux/'var/keybags/persona.kb';persona.parent.mkdir(parents=True,exist_ok=True)
+    persona.write_bytes(plistlib.dumps({'UsePersonaManifestVersion':1,'UsePersonaGenerationID':1,'UserPersonaDictionary':{}},fmt=plistlib.FMT_BINARY))
+    lines=[line for line in lines if '/private/var/keybags' not in line.split('\t')[4:5] and '/private/var/keybags/persona.kb' not in line.split('\t')[4:5]]
+    lines+=['d\t700\t0\t0\t/private/var/keybags','f\t600\t0\t0\t/private/var/keybags/persona.kb\t/var/keybags/persona.kb']
+    ca=aux/'var/mobile/Library/Preferences/com.apple.coreanimation.plist';ca.parent.mkdir(parents=True,exist_ok=True)
+    ca.write_bytes(plistlib.dumps({'CAEnableMedina':False},fmt=plistlib.FMT_BINARY))
+    lines.append('f\t644\t501\t501\t/private/var/mobile/Library/Preferences/com.apple.coreanimation.plist\t/var/mobile/Library/Preferences/com.apple.coreanimation.plist')
     text='\n'.join(lines)+'\n'
     if len(text.encode())>=131072:raise ValueError('var.skel exceeds init bounded parser')
     (aux/'etc/var.skel').write_text(text)
