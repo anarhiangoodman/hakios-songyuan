@@ -57,3 +57,7 @@ init 将 Data 卷挂载到 /private/var，首次从原厂模板初始化，后�
 用户态 0003 在 init 模板创建后，将该目录按原厂元数据恢复为 64:0、0755，且作用于已经存在的持久化 Data；失败时停止启动，不放宽全局权限，也不删除数据库或伪造查询结果。build-stage0.py 的同一模板条目同步修正。修正版 init、辅助卷与无定时载荷已编译并通过离线契约检查，正在实测 securityd 数据库创建和 mobileactivationd 存活。原始错误对象内容仅留在 local。
 
 实测更新：修复后 securityd 成功生成 keychain-2.db、WAL 和 SHM；mobileactivationd 以 PID 64 保持运行，原 Migration failed 陷阱未再出现。APFS 同轮仍有 6 次慢速排空/提交失败，不能称为完整存储验收。
+
+## 12. 布局已更新（2026-12-13）
+
+本文件此前的 unixnu 尾部方案属于历史。用户已授权删除旧分区并重划独立 darwin 16 GiB、darwin_var 32 GiB、darwin_nvram 32 MiB，GPT 已实际迁移并确认 Android 恢复。后续以 [独立分区记录](SEPARATE-DISKS.md) 及部署读回报告为准，禁止继续调用仅面向旧 unixnu 尾部的部署工具。

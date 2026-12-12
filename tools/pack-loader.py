@@ -3,7 +3,8 @@
 import argparse, gzip, hashlib, json, struct, zlib
 from pathlib import Path
 
-def pack(reference, loader, output, stage="usb-readonly-1", persistent_data=False):
+def pack(reference, loader, output, stage="usb-readonly-1", persistent_data=False,separate_disks=False):
+    if separate_disks and not persistent_data:raise ValueError('separate disks require persistent Data declaration')
     if persistent_data and stage!="runtime-ready":raise ValueError("persistent Data requires runtime loader")
     if stage not in ("usb-readonly-1","runtime-ready"): raise ValueError("unsupported loader stage")
     if reference.stat().st_size>50<<20 or loader.stat().st_size>16<<20: raise ValueError('stage1 input exceeds bounded size')
@@ -33,11 +34,12 @@ def pack(reference, loader, output, stage="usb-readonly-1", persistent_data=Fals
     assert check[at:at+len(payload)]==payload
     report={'stage':stage,'sha256':hashlib.sha256(output.read_bytes()).hexdigest(),'bytes':output.stat().st_size,
             'loader_sha256':hashlib.sha256(efi).hexdigest(),'firmware_sha256':hashlib.sha256(raw[176:at]).hexdigest(),
-            'kernel_boot_enabled':stage=='runtime-ready','storage_writes_enabled':persistent_data,'data_window':{'offset':16<<30,'bytes':16<<30} if persistent_data else None,'hardware_tested':False}
+            'kernel_boot_enabled':stage=='runtime-ready','storage_writes_enabled':persistent_data,'data_window':{'offset':0 if separate_disks else 16<<30,'bytes':32<<30 if separate_disks else 16<<30} if persistent_data else None,'separate_disks':separate_disks,'hardware_tested':False}
     output.with_suffix('.json').write_text(json.dumps(report,indent=2)+'\n');return report
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for key in ['reference','loader','output']:p.add_argument('--'+key,type=Path,required=True)
     p.add_argument('--stage',choices=['usb-readonly-1','runtime-ready'],default='usb-readonly-1')
+    p.add_argument('--separate-disks',action='store_true')
     p.add_argument('--persistent-data',action='store_true')
-    a=p.parse_args();print(json.dumps(pack(a.reference,a.loader,a.output,a.stage,a.persistent_data),indent=2))
+    a=p.parse_args();print(json.dumps(pack(a.reference,a.loader,a.output,a.stage,a.persistent_data,a.separate_disks),indent=2))

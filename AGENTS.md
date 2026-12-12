@@ -6,7 +6,7 @@
 
 ## 2. 设备与存储
 
-沿用现有 unixnu、sda35、32 GiB、SHNGROOT v2 四条目根卷。禁止自动重新缩容、创建分区、格式化、重写根卷、切槽、修改 GPT 或刷 boot。新增硬件路径必须有本机证据。任何持久化写入都需要用户另行明确授权。
+当前已按用户授权迁移 GPT 为 darwin/sda35 16 GiB（SHNGROOT v2 四条目）、darwin_var/sda36 32 GiB、darwin_nvram/sda37 32 MiB，旧 unixnu 已删除。以 docs/plan/SEPARATE-DISKS.md 和最新部署报告为准，不继续套用旧 unixnu 偏移。通常禁止自动重新缩容、创建分区、格式化、重写根卷、切槽、修改 GPT 或刷 boot。2026-12-13 用户明确要求删除 unixnu 并重划为 darwin 16 GiB、darwin_var 32 GiB 的 K90 式布局；本次授权包括所需 /data 缩容、GPT 修改及新系统/Data 初始化，执行前须全量备份验证旧 unixnu、核对实时 GPT/F2FS，并使用本机规划。未授权刷 boot 或切槽。新增硬件路径必须有本机证据。任何持久化写入都需要用户另行明确授权。
 
 设备命令带明确序列号，序列号通过 ANDROID_SERIAL 提供，不写入跟踪文件。无人值守命令有固定超时和退出条件；同时只允许一个传输进程。收到 reset 的 OKAY 不代表 Android 已恢复，必须等待并验证重新枚举。软件恢复失败后停止设备命令，保存证据并继续离线分析，不盲目连续复位。每批至多三轮，不靠重复相同探针堆结果。
 

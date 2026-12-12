@@ -84,7 +84,7 @@ def validate(userland,stage0,payload=None):
         cmd=text.split()
         persistent='songyuan_persistent_data=1' in cmd
         if meta.get('storage_writes_enabled') is not persistent:raise ValueError('write policy differs from boot arguments')
-        if persistent and (not manifest.get('persistent_data_capable') or meta.get('data_window')!={'offset':16<<30,'bytes':16<<30}):raise ValueError('invalid persistent Data contract')
+        if persistent and (not manifest.get('persistent_data_capable') or meta.get('data_window')!=({'offset':0,'bytes':32<<30} if meta.get('separate_disks') else {'offset':16<<30,'bytes':16<<30})):raise ValueError('invalid persistent Data contract')
         if not meta['budget_seconds'] and any(t.startswith('loader_return_after=') for t in cmd):raise ValueError('live payload contains return timer')
         required=['bootcpu=7','cpus=1','ufs=2','ufs_native=0','root_apfs=ufs_root_os']
         if meta['budget_seconds']:required.append('loader_return_after='+str(meta['budget_seconds']))

@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "3ec3bd1923469dec8559fc021da04aaf709e4206",
+      "commit": "34ebd2bb817c90dc1a22d47a5d74d0b6e3f7a1ed",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -90,13 +90,17 @@
         {
           "file": "0020-songyuan-default-software-touch.patch",
           "sha256": "cb48b69090c9eda9f10e7e8ae9a41d267d3616c713f9c530d0547c13926f06ba"
+        },
+        {
+          "file": "0021-songyuan-separate-system-data.patch",
+          "sha256": "e09f19d5d437b1b2dfc2ad2fb37e2eb009b005d8fa72b814fdf64615c78cee27"
         }
       ]
     },
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "15b237b28b6d7c52aecbfac3be852e44ac6556d9",
+      "commit": "0f7ea52ff72155377bd9535cdc5bb314bb3f92fb",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,

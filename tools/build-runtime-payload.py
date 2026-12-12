@@ -8,8 +8,9 @@ def sha(p):
  with p.open('rb') as f:
   for chunk in iter(lambda:f.read(1<<20),b''):h.update(chunk)
  return h.hexdigest()
-def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_probe=False,gpu_register_probe=False,gpu_smmu_probe=False,gmu_stage=0,ramdata_mb=0,persistent_data=False,setup_diagnostics=False,touch=False,touch_phase=0,touch_trace=False,touch_gpio=False,touch_dma_probe=False):
+def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_probe=False,gpu_register_probe=False,gpu_smmu_probe=False,gmu_stage=0,ramdata_mb=0,persistent_data=False,setup_diagnostics=False,touch=False,touch_phase=0,touch_trace=False,touch_gpio=False,touch_dma_probe=False,separate_disks=False):
  if budget!=0 and not 10<=budget<=(900 if persistent_data else 240):raise ValueError('budget must be 10..240 seconds, or at most 900 for persistent Data')
+ if separate_disks and not persistent_data:raise ValueError('separate disks require persistent Data')
  files={'kernel':kernel}
  cmd='bootcpu=7 cpus=1 ufs=2 ufs_native=0 -enable_kprintf_spam'
  if budget:cmd+=f' loader_return_after={budget}'
@@ -56,7 +57,7 @@ def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_prob
  out.parent.mkdir(parents=True,exist_ok=True)
  subprocess.run(['python3',source/'xnuloader/mkpayload.py','-o',out,*[k+'='+str(v.resolve()) for k,v in files.items()],'--identity','v54','--exact-cmd',cmd,'--cmdline',cmd],check=True)
  if out.stat().st_size>50<<20:raise ValueError('payload exceeds 50 MiB host budget')
- report={'stage':'runtime-candidate','identity':'v54','sha256':sha(out),'bytes':out.stat().st_size,'budget_seconds':budget,'cmdline':cmd,'components':{k:{'bytes':v.stat().st_size,'sha256':sha(v)} for k,v in files.items()},'storage_writes_enabled':persistent_data,'data_window':{'offset':16<<30,'bytes':16<<30} if persistent_data else None,'hardware_tested':False,'touch_enabled':touch,'gpu_probe':f'gmu-l{gmu_stage}' if gmu_stage else 'smmu-l4' if gpu_smmu_probe else 'registers-l3' if gpu_register_probe else 'cx-power-l2' if gpu_power_probe else 'read-only-l1' if gpu_probe else None}
+ report={'stage':'runtime-candidate','identity':'v54','sha256':sha(out),'bytes':out.stat().st_size,'budget_seconds':budget,'cmdline':cmd,'components':{k:{'bytes':v.stat().st_size,'sha256':sha(v)} for k,v in files.items()},'storage_writes_enabled':persistent_data,'data_window':{'offset':0 if separate_disks else 16<<30,'bytes':32<<30 if separate_disks else 16<<30} if persistent_data else None,'separate_disks':separate_disks,'hardware_tested':False,'touch_enabled':touch,'gpu_probe':f'gmu-l{gmu_stage}' if gmu_stage else 'smmu-l4' if gpu_smmu_probe else 'registers-l3' if gpu_register_probe else 'cx-power-l2' if gpu_power_probe else 'read-only-l1' if gpu_probe else None}
  out.with_suffix('.json').write_text(json.dumps(report,indent=2)+'\n');return report
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__)
@@ -70,9 +71,10 @@ if __name__=='__main__':
  p.add_argument('--ramdata-mb',type=int,choices=[2048,2560,3072],default=0,help='explicit experimental RAM Data cap; kernel clamps to half RAM')
  p.add_argument('--persistent-data',action='store_true',help='use explicitly deployed 16 GiB unixnu Data tail')
  p.add_argument('--setup-diagnostics',action='store_true',help='route targeted Setup/activation/MDM os_log to console through upstream exec support')
+ p.add_argument('--separate-disks',action='store_true',help='validated darwin16/darwin_var32 GPT layout')
  p.add_argument('--touch-dma-probe',action='store_true',help='explicit unverified GPI DMA experiment; requires --touch-phase or --touch-trace')
  p.add_argument('--touch-gpio',action='store_true',help='diagnostic software SPI without GPI/SMMU DMA')
  p.add_argument('--touch-trace',action='store_true',help='pause/log first SPI transfer for bounded live diagnostics')
  p.add_argument('--touch-phase',type=int,choices=range(1,15),default=0,help='stop touch worker before this initialization phase; no device reset')
  p.add_argument('--touch',action='store_true',help='opt in to songyuan FocalTech candidate with verified PRAM helper')
- a=p.parse_args();print(json.dumps(package(a.source.resolve(),a.kernel.resolve(),a.out.resolve(),a.stage0.resolve() if a.stage0 else None,a.budget,a.epoch,a.gpu_probe,a.gpu_power_probe,a.gpu_register_probe,a.gpu_smmu_probe,a.gmu_stage,a.ramdata_mb,a.persistent_data,a.setup_diagnostics,a.touch,a.touch_phase,a.touch_trace,a.touch_gpio,a.touch_dma_probe),indent=2))
+ a=p.parse_args();print(json.dumps(package(a.source.resolve(),a.kernel.resolve(),a.out.resolve(),a.stage0.resolve() if a.stage0 else None,a.budget,a.epoch,a.gpu_probe,a.gpu_power_probe,a.gpu_register_probe,a.gpu_smmu_probe,a.gmu_stage,a.ramdata_mb,a.persistent_data,a.setup_diagnostics,a.touch,a.touch_phase,a.touch_trace,a.touch_gpio,a.touch_dma_probe,a.separate_disks),indent=2))

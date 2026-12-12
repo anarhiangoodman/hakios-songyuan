@@ -26,9 +26,9 @@
     "0x10100"
   ],
   "storage": {
-    "partition": "unixnu",
+    "partition": "darwin",
     "node": "/dev/block/sda35",
-    "capacity_bytes": 34359738368,
+    "capacity_bytes": 17179869184,
     "layout": "SHNGROOT",
     "version": 2,
     "entries": [
@@ -37,10 +37,23 @@
       "OS.vroot",
       "SystemOS.vroot"
     ],
-    "policy": "reuse-read-only",
+    "policy": "separate-read-only-system-and-writable-data",
     "repartition": false,
     "rewrite_root": false,
-    "partition_table_writes": false
+    "partition_table_writes": false,
+    "data_partition": {
+      "name": "darwin_var",
+      "node": "/dev/block/sda36",
+      "capacity_bytes": 34359738368,
+      "offset_bytes": 0
+    },
+    "nvram_partition": {
+      "name": "darwin_nvram",
+      "node": "/dev/block/sda37",
+      "capacity_bytes": 33554432,
+      "runtime_writes_enabled": false
+    },
+    "migration_authorized": "2026-12-13; completed GPT migration recorded in docs/plan/SEPARATE-DISKS.md"
   },
   "default_stage": "loader-usb-readonly",
   "runtime_debug_transport": "fastboot-xnuloader-mailbox",
@@ -52,9 +65,10 @@
       "native_driver_enabled": false,
       "root_windows": "hardware-tested-read-only-os-systemos",
       "persistent_data": {
-        "offset_bytes": 17179869184,
-        "capacity_bytes": 17179869184,
-        "status": "deployed-persistence-tested-writeback-timeouts-under-investigation"
+        "offset_bytes": 0,
+        "capacity_bytes": 34359738368,
+        "status": "deployed-full-sha256-verified-hardware-mounted-writeback-timeouts-remain",
+        "partition": "darwin_var"
       }
     },
     "touch": {

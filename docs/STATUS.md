@@ -2,7 +2,7 @@
 
 ## 1. 当前结论
 
-更新时间：2026-12-12。新仓库已建立并完成只读 USB loader 的首次真机验证；**新基线 XNU 已真机运行并完成 Android 往返；OS 已只读挂载和切根，SystemOS graft 与原生用户态通过，图形上下文失败，尚未进入 iOS 桌面**。不借用 K90 的功能表宣称 songyuan 已支持。
+更新时间：2026-12-13。已按用户授权完成独立 darwin 16 GiB / darwin_var 32 GiB / darwin_nvram 32 MiB 重划，Android 保留约 418 GiB；系统与 Data 全分区 SHA-256 读回匹配。新布局真机通过只读 OS/SystemOS、根切换、32 GiB Data 可写挂载与原生 launchd/SpringBoard/backboardd；尚在白苹果进度条，未进入桌面。A840v2 原生 Metal blit/合成及软件 SPI 触控 DOWN/MOVE 到 input26 已验证；GPI TX 复位、APFS 写回超时、Setup 场景仍待解决。
 
 ## 2. 分层状态
 
@@ -13,19 +13,17 @@
 | loader/USB | 日志与载荷上传可用 | 平台、屏幕、日志、只读命令限制真机通过 |
 | 自动恢复 | 旧 loader 曾可回 Android | PSCI 修正版真机往返通过；看门狗失联兜底未单独验收 |
 | SHNGROOT 根卷 | 现有 unixnu 的 OS/SystemOS 只读挂载和切根通过 | OS 切根、SystemOS graft 与共享缓存绑定真机通过 |
-| Data | RAM ramfs 初始化通过；不持久化 | RAM Data 已编译并通过主机控制流测试，不初始化磁盘 |
-| launchd/桌面 | launchd 可运行；RAM Data 后继续到 watchdogd 退出 | 原生 launchd、SpringBoard/backboardd 连接通过；图形上下文失败，白苹果 |
-| GPU/Metal | 历史 840v2 接入未达预期 | A840v2 后端编译和只读 L1 真机通过；DMA/Metal 未验收 |
-| 触摸 | 历史 FocalTech 8 字节点解析 | 独立候选编译通过；DMA 归还未验收，保持关闭 |
+| Data | 旧 unixnu 尾部 16 GiB 已验证持久化 | 新独立 32 GiB 已部署、摘要校验、真机可写挂载；写回超时未解决 |
+| launchd/桌面 | 原生用户态已运行 | 新布局 launchd/SpringBoard/backboardd 运行，迁移中白苹果，桌面未验收 |
+| GPU/Metal | 历史 840v2 接入未达预期 | 本机原生 Metal blit/readback 与系统合成通过，完整兼容/120 Hz 未验收 |
+| 触摸 | 历史 FocalTech 8 字节点解析 | 软件 SPI/PRAM/真实 DOWN/MOVE 到 input26 通过；GPI TX 复位、UI/多指待验收 |
 | Wi-Fi/音频/相机/基带 | 不作完成声明 | 全部关闭，待独立识别与移植 |
 | TrollStore | 未验收 | 固定源码，未构建或安装 |
 | 实时 shell | 旧日志通道不能代替 shell | annsh ps 真机完成并返回 exit 0 |
 
 ## 3. 现有设备存储
 
-保留 unixnu（sda35）32 GiB 和 SHNGROOT v2 的 OS、SystemOS、OS.vroot、SystemOS.vroot 四个条目。容量、清单摘要、条目边界及两个 APFS 首块由 Android ADB 只读预检确认。原始报告在本地忽略目录，不提交设备序列号或本机路径。
-
-根卷对象和系统窗口按格式解析，不能按旧历史 LBA 硬编码。不会执行 K90 的 darwin 分区创建、切槽、GPT GUID 维护、格式化或根卷覆盖。
+当前为 darwin/sda35 16 GiB、darwin_var/sda36 32 GiB、darwin_nvram/sda37 32 MiB，旧 unixnu 已删除。系统盘内部保留已校验 SHNGROOT v2 OS、SystemOS、OS.vroot、SystemOS.vroot；Data 新建空白 APFS。主备 GPT、F2FS 段数与新分区容量已核对，Android 正常重启。详情见 [独立分区记录](plan/SEPARATE-DISKS.md)。旧 unixnu 尾部部署工具不适用于当前布局。
 
 ## 4. 当前阻塞与下一步
 
@@ -149,3 +147,7 @@ Keychains 权限修复后，同轮日志确认 SpringBoard 完成启动、成为
 ## 27. 软件 SPI 已接通真实触控到 input26（2026-12-13）
 
 分段真机确认供电、时钟、SE、GPI/SMMU 和环初始化可运行；首笔 TX doorbell 后复位仍未修复。新增显式 touch_gpio=1，绕开 GPI/SMMU DMA，以旧工程软件 SPI 回退读出 ROM 0x5883、加载 PRAM、进入固件 0x36 并退出 THP。真实格式 2 报告及变化坐标已到 input26-service（DOWN/MOVE），主屏 digitizer 注册成功；页面仍在进度条，backboardd 设检测模式 0xff，尚未验收 UI、多指/延迟及完全运行后的归还。当前设备保持运行，未设置定时返回。19 项测试、内核编译和离线契约通过，代码直接提交 kernel/songyuan；APFS 同轮仍有 5 次失败/慢速排空。详见 [真机触控记录](progress/2026-12-13-touch-live.md)。
+
+## 28. 用户授权删除 unixnu 并迁移独立分区（2026-12-13）
+
+已按用户要求删除旧 unixnu，F2FS 在线缩容并重写 GPT 为 darwin 16 GiB、darwin_var 32 GiB、darwin_nvram 32 MiB。主备 GPT 与 F2FS 段数读回通过，Android 已正常重启、新节点容量核对通过、/data 正常挂载。系统 16 GiB/Data 32 GiB 已写入且全分区 SHA-256 读回匹配，NVRAM 已清零；首次输入流异常写入未通过校验，已改用校验临时文件与设备本地 dd 重写通过。新布局首次真机启动已通过根切换、SystemOS graft、32 GiB 可写 Data 和原生 launchd/annsh；用户确认白苹果进度条，未进入桌面，APFS 早期统计有 4 次失败/慢速排空，后续 599 次提交时累计 14 次，仍待修复。kernel 直接提交独立分区支持与本机离线规划器，loader/内核编译及 22 项测试通过；原系统内部保持 SHNGROOT v2 四条目，不直接套 K90 的 V57 原始镜像偏移。详见 [独立分区记录](plan/SEPARATE-DISKS.md)。

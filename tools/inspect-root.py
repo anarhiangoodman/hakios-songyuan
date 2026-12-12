@@ -27,15 +27,22 @@ def parse(data, capacity):
 def inspect(device):
     target=device.adb('shell','getprop','ro.product.device').strip()
     if target!='songyuan': raise RuntimeError('Android device is not songyuan')
-    capacity=int(device.adb('shell',"su -c 'blockdev --getsize64 /dev/block/by-name/unixnu'").strip())
-    if capacity!=32<<30: raise ValueError('unixnu capacity differs from the existing 32 GiB layout')
-    data=device.adb('exec-out','su','-c','dd if=/dev/block/by-name/unixnu bs=4096 count=1 2>/dev/null',binary=True)
+    layout=device.adb('shell',"su -c 'if [ -b /dev/block/by-name/darwin ]; then echo split; else echo unixnu; fi'").strip()
+    node='/dev/block/by-name/darwin' if layout=='split' else '/dev/block/by-name/unixnu'
+    capacity=int(device.adb('shell',"su -c 'blockdev --getsize64 "+node+"'").strip())
+    if capacity!=(16<<30 if layout=='split' else 32<<30): raise ValueError('unexpected system partition capacity')
+    data=device.adb('exec-out','su','-c','dd if='+node+' bs=4096 count=1 2>/dev/null',binary=True)
     report=parse(data,capacity)
     for entry in report['entries']:
         if entry['flags']!=1: continue
-        block=device.adb('exec-out','su','-c',f"dd if=/dev/block/by-name/unixnu bs=4096 skip={entry['offset']//4096} count=1 2>/dev/null",binary=True)
+        block=device.adb('exec-out','su','-c',f"dd if={node} bs=4096 skip={entry['offset']//4096} count=1 2>/dev/null",binary=True)
         if len(block)!=4096 or block[32:36]!=b'NXSB': raise ValueError(entry['name']+' is not an APFS window')
         entry['first_block_apfs']=True
+    if layout=='split':
+        data_bytes=int(device.adb('shell',"su -c 'blockdev --getsize64 /dev/block/by-name/darwin_var'").strip())
+        hdr=device.adb('exec-out','su','-c','dd if=/dev/block/by-name/darwin_var bs=4096 count=1 2>/dev/null',binary=True)
+        if data_bytes!=32<<30 or len(hdr)!=4096 or hdr[32:36]!=b'NXSB' or struct.unpack_from('<IQ',hdr,36)!=(4096,8388608):raise ValueError('invalid separate Data geometry')
+        report['layout']='darwin16-darwin_var32';report['data_partition_bytes']=data_bytes
     report['writes_performed']=False
     return report
 if __name__=='__main__':

@@ -16,11 +16,11 @@ Setup 白屏、APFS 写回及三个源码仓库的最新离线核对见 [离线�
 
 当前事实集中在 [进度表](docs/STATUS.md)，下一步见 [移植计划](docs/plan/PORTING.md)，调试入口见 [实时调试](docs/DEBUGGING.md)。
 
-## 2. 保留现有分区
+## 2. 当前独立分区布局
 
-沿用 `unixnu`（`/dev/block/sda35`，32 GiB）及其 `SHNGROOT v2` 四条目：OS、SystemOS、OS.vroot、SystemOS.vroot。Android 原有空间和 GPT 备份保留，不再次缩容、重分区或重写根卷。硬件与存储约束见 [设备配置](devices/songyuan/board.json)。
+2026-12-13 按用户授权删除旧 unixnu，重划为 `darwin` 16 GiB 系统盘、`darwin_var` 32 GiB Data、`darwin_nvram` 32 MiB。Android userdata 约保留 418 GiB。系统盘内部保留当前已校验的 SHNGROOT v2 OS/SystemOS/vroot 内容；Data 为新空白 APFS。部署与读回状态见 [独立分区记录](docs/plan/SEPARATE-DISKS.md)。仍用 RAM loader，未刷 boot 或切槽。
 
-K90 的 `darwin/darwin_var/darwin_nvram` 布局不能直接套用。此仓库不提供自动分区或刷写入口。
+后续不得直接套用历史 unixnu 16–32 GiB Data 窗口工具，也不得重复执行划分或格式化。硬件与存储参数见 [设备配置](devices/songyuan/board.json)。
 
 ## 3. 源码布局
 
