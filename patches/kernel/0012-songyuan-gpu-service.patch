@@ -1,0 +1,120 @@
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
+index 7adbc14..fcac504 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
+@@ -437,7 +437,7 @@ hakios_gen8_init(void)
+ 	if (level == 0) {
+ 		return;
+ 	}
+-	if (level > 13) {
++	if (level > 14) {
+ 		annibale_tl("songyuan GPU: DMA/service levels disabled pending handback validation\n");
+ 		return;
+ 	}
+@@ -451,9 +451,10 @@ hakios_gen8_init(void)
+ 	annibale_tl("adreno-gen8: starting SM8850 Adreno 840v2 bring-up (target level %u, keep=%u)\n", level, keep);
+ 
+ 	bool ok = gen8_level1();
+-	if (level >= 2 && level <= 13) {
++	if (level >= 2 && level <= 14) {
+ 		if (ok) ok = songyuan_gpu_power_probe(level);
+ 		annibale_tl("songyuan GPU: L2 experiment %s\n", ok ? "PASSED" : "FAILED");
++		if (level == 14 && gen8_kept) return;
+ 		loader_return();
+ 	}
+ 	if (ok && level >= 2) ok = gen8_level2();
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_abi.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_abi.inc
+index 5e5dda6..c41cede 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_abi.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_abi.inc
+@@ -67,4 +67,4 @@ void annibale_gpu_worked(uint64_t *us,uint32_t *submissions,uint32_t by[7]) {
+ }
+ void annibale_gpu_report(const char *why) { hakios_gen8_report(why); }
+ bool annibale_gpu_recover(void) { return false; } /* recovery not yet verified */
+-void annibale_gpu_stop(void) { hakios_gen8_gpu_stop(); }
++void annibale_gpu_stop(void) { if (gen8_kept) (void)songyuan_gpu_service_stop(); }
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
+index b6d85fd..42f4e8f 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
+@@ -4,14 +4,48 @@
+  */
+ static bool songyuan_gpu_power_owned;
+ static uint32_t songyuan_gpu_saved_gdscr;
++static uint32_t songyuan_saved_ahb, songyuan_saved_smmu, songyuan_saved_pll;
++static bool songyuan_gpu_service_stop(void);
+ 
+ bool
+ songyuan_gpu_return_safe(void)
+ {
+ 	/* This stage must finish its rollback before returning to loader memory. */
++	if (gen8_kept && !songyuan_gpu_service_stop()) return false;
+ 	return !songyuan_gpu_power_owned && !gmu_smmu.active && !gpu_smmu.active;
+ }
+ 
++/* Called only after other CPUs are stopped on loader return, or under GPU lock. */
++static bool
++songyuan_gpu_service_stop(void)
++{
++	gen8_kept = false;
++	if (!gmu_oob_set()) return false;
++	gw(G8_CP_SQE_CNTL, 0u); gw(GBIF_HALT, 3u);
++	bool halted = false;
++	(void)g8_poll(gen8_gpu, 4u * GBIF_HALT_ACK, 3u, 3u, 10000, &halted);
++	if (!halted || !smmu_ctx_down(&gpu_smmu)) return false;
++	gen8_core_up = false; gw(GBIF_HALT, 0u); gmu_oob_clear();
++	uint32_t slumber[3] = {0,0,0};
++	bool ack = hfi_send(HFI_H2F_MSG_PREPARE_SLUMBER,slumber,3,true), off = false;
++	(void)g8_poll(gen8_gmu,GMU_REG(GMU_PWR_CLK_STATUS),3u,3u,100000,&off);
++	if (!off) return false;
++	gmu_wr(GMU_CM3_SYSRESET,1); gmu_wr(GMU_HFI_CTRL_INIT,0);
++	if (gmu_rd(GMU_CM3_SYSRESET)!=1 || !smmu_ctx_down(&gmu_smmu)) return false;
++	gen8_gmu_up = false;
++	g8_wr(gen8_gpucc,GPUCC_SMMU_VOTE,(g8_rd(gen8_gpucc,GPUCC_SMMU_VOTE)&~1u)|(songyuan_saved_smmu&1u));
++	g8_wr(gen8_gpucc,GPUCC_AHB,(g8_rd(gen8_gpucc,GPUCC_AHB)&~1u)|(songyuan_saved_ahb&1u));
++	uint32_t mask=(1u<<15)|(1u<<16);
++	g8_wr(gen8_gcc52,GCC_GPLL0_VOTE&0xfffu,(g8_rd(gen8_gcc52,GCC_GPLL0_VOTE&0xfffu)&~mask)|(songyuan_saved_pll&mask));
++	g8_wr(gen8_gpucc,GPUCC_CX_GDSCR,(g8_rd(gen8_gpucc,GPUCC_CX_GDSCR)&~1u)|(songyuan_gpu_saved_gdscr&1u));
++	(void)g8_poll(gen8_gpucc,GPUCC_CX_GDS_HW,GDSCR_PWR_ON,0,50000,&off);
++	bool restored=off && ((g8_rd(gen8_gpucc,GPUCC_AHB)&1u)==(songyuan_saved_ahb&1u)) &&
++	    ((g8_rd(gen8_gpucc,GPUCC_SMMU_VOTE)&1u)==(songyuan_saved_smmu&1u));
++	if (restored) songyuan_gpu_power_owned=false;
++	annibale_tl("songyuan GPU: service stop %s (slumber_ack=%u)\n",restored?"PASS":"FAIL",ack);
++	return restored;
++}
++
+ /* First prove the inherited authenticated GPU can execute non-secure commands.
+  * No PAS failure is accepted as evidence and no protected ZAP carveout is written.
+  */
+@@ -45,6 +79,7 @@ songyuan_gpu_power_probe(unsigned stage)
+ 		return false;
+ 	}
+ 	songyuan_gpu_saved_gdscr = g;
++	songyuan_saved_ahb=ahb; songyuan_saved_smmu=smmu; songyuan_saved_pll=pll_saved;
+ 	songyuan_gpu_power_owned = true;
+ 	__asm__ volatile ("dsb sy" ::: "memory");
+ 	g8_wr(gen8_gpucc, GPUCC_CX_GDSCR, g & ~GDSCR_SW_COLLAPSE);
+@@ -126,6 +161,23 @@ songyuan_gpu_power_probe(unsigned stage)
+ 							if (branches && stage >= 12) branches = gen8_level12();
+ 							if (branches && stage >= 13) branches = gen8_level13();
+ 
++							if (branches && stage == 14) {
++								if (!gmu_oob_set()) return false;
++								gen8_hw_init_rest(); gmu_oob_clear();
++								branches = gen8_level13();
++								if (branches) {
++									gen8_va_free[0].start=GEN8_VA_START; gen8_va_free[0].size=GEN8_VA_SIZE;
++									gen8_va_free_count=1; gen8_va_holes_max=1;
++									bzero((void *)gpu_bufs[2].va,0x800); g8_cache_sync(gpu_bufs[2].va,0x800);
++									gen8_fence=0; gen8_timed=0; gen8_need_ctx_reset=true; gen8_kept=true;
++									if (AnnibaleGPUStart()) {
++										annibale_tl("songyuan GPU: AnnibaleGPU READY (single context, fixed OPP)\n");
++										return true;
++									}
++									(void)songyuan_gpu_service_stop(); return false;
++								}
++							}
++
+ 							if (!gmu_oob_set()) return false;
+ 							gw(G8_CP_SQE_CNTL, 0u);
+ 							gw(GBIF_HALT, 3u);

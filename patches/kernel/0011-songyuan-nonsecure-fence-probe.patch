@@ -1,0 +1,107 @@
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc
+index 60704bf..504c99a 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc
+@@ -693,6 +693,15 @@ gen8_zap_load_auth(void)
+ 		annibale_tl("adreno-gen8: L11: zap.mbn bad segments (hash=%d range=%#llx..%#llx)\n", hash_idx, min_pa, max_pa);
+ 		return false;
+ 	}
++	/* Validate every copied segment before authentication or carveout writes. */
++	for (unsigned i = 0; i < phnum; i++) {
++		uint32_t segtype = (ph[i].flags >> 24) & 7u;
++		if (ph[i].type == 1u && segtype != 2u && ph[i].fsz) {
++			if (ph[i].fsz > ph[i].msz || ph[i].off > len || ph[i].fsz > len - ph[i].off ||
++			    ph[i].pa < min_pa || ph[i].pa - min_pa > GPU_ZAP_SIZE ||
++			    ph[i].fsz > GPU_ZAP_SIZE - (ph[i].pa - min_pa)) return false;
++		}
++	}
+ 	uint32_t hdr_bytes = phoff + (uint32_t)phnum * 32u;
+ 	uint32_t hash_bytes = ph[hash_idx].fsz;
+ 	uint64_t meta_bytes = (uint64_t)hdr_bytes + hash_bytes;
+@@ -723,9 +732,8 @@ gen8_zap_load_auth(void)
+ 	    PAS_GPU, meta_pa, 0, &ans);
+ 	annibale_tl("adreno-gen8: L11: PAS_INIT_IMAGE -> st=%d ans=%#llx\n", st, ans);
+ 	if (st != 0 || ans != 0) {
+-		annibale_tl("adreno-gen8: L11: PAS_GPU already authenticated by TZ; reusing\n");
+-		gen8_zap_up = true;
+-		return true;
++		annibale_tl("songyuan GPU: PAS_INIT_IMAGE failed; authentication not established\n");
++		return false;
+ 	}
+ 
+ 	st = hakios_scm_call(SCM_64 | SCM_SIP | SCM_PAS_MEM_SETUP, SCM_THREE_VALUES,
+@@ -733,9 +741,8 @@ gen8_zap_load_auth(void)
+ 	annibale_tl("adreno-gen8: L11: PAS_MEM_SETUP(%#llx, %#llx) -> st=%d ans=%#llx\n",
+ 	    GPU_ZAP_PA, max_pa - min_pa, st, ans);
+ 	if (st != 0 || ans != 0) {
+-		annibale_tl("adreno-gen8: L11: PAS_GPU region busy in TZ; reusing\n");
+-		gen8_zap_up = true;
+-		return true;
++		annibale_tl("songyuan GPU: PAS_MEM_SETUP failed; authentication not established\n");
++		return false;
+ 	}
+ 
+ 	volatile uint8_t *zap_mem = (volatile uint8_t *)ml_io_map_wcomb((vm_offset_t)GPU_ZAP_PA, (vm_size_t)GPU_ZAP_SIZE);
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
+index 2b7f14e..7adbc14 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_03.inc
+@@ -437,7 +437,7 @@ hakios_gen8_init(void)
+ 	if (level == 0) {
+ 		return;
+ 	}
+-	if (level > 10) {
++	if (level > 13) {
+ 		annibale_tl("songyuan GPU: DMA/service levels disabled pending handback validation\n");
+ 		return;
+ 	}
+@@ -451,7 +451,7 @@ hakios_gen8_init(void)
+ 	annibale_tl("adreno-gen8: starting SM8850 Adreno 840v2 bring-up (target level %u, keep=%u)\n", level, keep);
+ 
+ 	bool ok = gen8_level1();
+-	if (level >= 2 && level <= 10) {
++	if (level >= 2 && level <= 13) {
+ 		if (ok) ok = songyuan_gpu_power_probe(level);
+ 		annibale_tl("songyuan GPU: L2 experiment %s\n", ok ? "PASSED" : "FAILED");
+ 		loader_return();
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
+index efd03f6..b6d85fd 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_power.inc
+@@ -12,6 +12,25 @@ songyuan_gpu_return_safe(void)
+ 	return !songyuan_gpu_power_owned && !gmu_smmu.active && !gpu_smmu.active;
+ }
+ 
++/* First prove the inherited authenticated GPU can execute non-secure commands.
++ * No PAS failure is accepted as evidence and no protected ZAP carveout is written.
++ */
++static bool
++songyuan_gpu_nonsecure_probe(void)
++{
++	if (!gmu_oob_set()) return false;
++	ring_put(pkt7(0x66, 1)); ring_put(0u);
++	ring_put(pkt7(0x3d, 3));
++	ring_put((uint32_t)(gpu_bufs[2].iova + 4u)); ring_put(0u); ring_put(0x5ec0ff00u);
++	ring_put(pkt7(0x12, 0)); ring_kick(true);
++	bool idle = ring_idle(1000, true);
++	g8_cache_sync(gpu_bufs[2].va, 64);
++	uint32_t value = ((const volatile uint32_t *)gpu_bufs[2].va)[1];
++	bool passed = idle && value == 0x5ec0ff00u;
++	annibale_tl("songyuan GPU: nonsecure CP memory %s word=%08x\n", passed ? "PASS" : "FAIL", value);
++	gmu_oob_clear(); return passed;
++}
++
+ static bool
+ songyuan_gpu_power_probe(unsigned stage)
+ {
+@@ -103,6 +122,10 @@ songyuan_gpu_power_probe(unsigned stage)
+ 						if (branches && stage >= 10) {
+ 							branches = gen8_level10();
+ 							annibale_tl("songyuan GPU: CP memory self-test %s\n", branches ? "PASS" : "FAIL");
++							if (branches && stage >= 11) branches = gen8_zap_load_auth() && songyuan_gpu_nonsecure_probe();
++							if (branches && stage >= 12) branches = gen8_level12();
++							if (branches && stage >= 13) branches = gen8_level13();
++
+ 							if (!gmu_oob_set()) return false;
+ 							gw(G8_CP_SQE_CNTL, 0u);
+ 							gw(GBIF_HALT, 3u);

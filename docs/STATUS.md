@@ -85,3 +85,11 @@ Android 侧已复核设备为 `songyuan` / `Adreno840v2`，频率表最高 1.2 G
 ## 12. GX 与 CP 真机自检（2026-12-12）
 
 本批三轮：GX 222 MHz 上电、idle 和休眠关闭通过；首次 CP_ME_INIT 消费 ring 但 RBBM 忙，停止自检并完整回 Android；单独加入本机 SCM GPU_INIT_REGS（st=0、ans=0）后，CP_ME_INIT 与真实 CP_MEM_WRITE=`0xc0ffee00` 通过。GPU context bank 0 / slot 3 / SID 0 与 SQE 装载通过；CP bus halt、GPU/GMU 上下文解绑、休眠、GX 关闭和 CX 回滚均通过。最终返回 `returned 28403 0`，各轮 Android 重新枚举且根卷清单一致。GPLL0 仅恢复本轮 GPU 投票位，不覆盖其他用户。下一批验证非安全提交与 fence，再接图形服务。
+
+## 13. 非安全提交与 fence（2026-12-12）
+
+未认证时非安全 CP 写入失败，停机后回 Android；按本机 DT 的 ZAP reserved region `0x9959a000+0x2000` 核验 ELF 段并执行 PAS_INIT_IMAGE、MEM_SETUP、AUTH_AND_RESET 后，各调用 st=0、ans=0，非安全写入 `0x5ec0ff00` 通过，间接 IB 写入 `0x1b000012` 通过，framed BR/BOTH fence 1/2 与对应内存字均通过。PAS 错误不再当作已认证，所有段在写入前检查范围；没有跳过安全模式检查。设备各轮成功恢复 Android，根卷未变。下一步为完整寄存器初始化、图形服务及 Metal 用户态。
+
+## 14. AnnibaleGPU 运行态（2026-12-12）
+
+完整 A840 寄存器初始化读得 slices=7、chip ID=`0x44050a31`，初始化后 BR/BOTH fence 仍通过。AnnibaleGPU 服务注册成功，保持运行直到原生 launchd 与 annsh 启动；90 秒预算结束后 service stop PASS（slumber ACK），返回 `returned 419869 0`。Android 与根卷清单复核通过。WindowServer 仍无法初始化 Metal/OpenGLES；该辅助卷还没有 AIR/Metal 库，下一批补齐。
