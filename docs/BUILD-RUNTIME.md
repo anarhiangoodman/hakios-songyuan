@@ -56,7 +56,7 @@ python3 tools/pack-loader.py --reference local/inputs/verified-songyuan-loader.i
 
 boot.apfs 是 md0，运行 stage0；helper.apfs 是 md1，挂载到 /annibale 后运行新基线 init。init 只读挂载 /dev/ufs_root_os，切根后将 /dev/ufs_root_systemos 挂载或 graft 到 /private/preboot/Cryptexes/OS，验证 arm64e 缓存并绑定兼容目录。bindfs 的来源检查只沿 backing vnode 核对卷，签名/UBC 状态继续使用打开的 vnode，没有跳过签名验证。
 
-Data 强制使用 ramfs，不探测、格式化或挂载持久化 Data。var.skel 从原厂 OS 模板生成；当前提取树没有原始 uid/gid 清单，脚本按 root/mobile 分配，其他系统服务的所有权仍待真机验证。这是用户态启动的已知限制。launchd 缓存、annsh 和输入服务置于 RAM 辅助卷；不包含 K90 固件、TrollStore 或 A830 Metal 插件，不宣称具备 GPU 合成能力。
+默认 Data 使用 ramfs；显式持久化候选另见第 6 节。var.skel 从原厂 OS 模板生成；当前提取树没有原始 uid/gid 清单，脚本按 root/mobile 分配，其他系统服务的所有权仍待真机验证。这是用户态启动的已知限制。launchd 缓存、annsh 和输入服务置于 RAM 辅助卷；基础辅助卷不包含固件、TrollStore 或 Metal 插件；A840v2 的固件和原生 Metal 另由 add-gpu-firmware.py 与 add-metal-stage0.py 加入，且须使用已验收的 stage 14 服务路径。
 
 ## 5. 限时上机与恢复
 
@@ -67,3 +67,24 @@ python3 tools/cycle-runtime.py --image local/images/runtime-new.img \
 ```
 
 首轮应先不传 --stage0，构建 40 秒 kernel-probe，再验证内核的返回链。运行工具核对镜像/载荷摘要与预算，启动前检查根卷，保存实时/最终日志，只有资源已释放才发送 PSCI 重启并验证 Android 与根卷预检。held、USB 超时或恢复失败会停止，不连续复位；一次往返成功也不等于 iOS 桌面成功。
+
+## 6. 持久化 Data 候选
+
+先阅读 docs/plan/PERSISTENT-DATA.md，单独完成固定尾部备份、空白确认、build-data-image.py 生成与 deploy-data-image.py 全量读回验证。禁止覆盖整个 unixnu，也不修改 GPT。当前补丁已含受限 mailbox 写入和保留已有模板文件的 init。重新构建 stage0 后，将固件、Metal 加入辅助卷，manifest 应保留 persistent_data_capable=true。
+
+打包 loader、载荷和运行往返均需显式传 --persistent-data；build-runtime-payload.py 与 --ramdata-mb 互斥。载荷使用 songyuan_persistent_data=1，Data 几何必须为 offset=17179869184、bytes=17179869184。--persistent-data 不会格式化或部署 Data；现场 Data 不存在或不符合要求时 init 失败，不回退为 RAM。
+
+```sh
+python3 tools/pack-loader.py --reference local/inputs/verified-songyuan-loader.img \
+  --loader local/builds/runtime-new/hackios-xnu-kernel/xnuloader/loader.efi \
+  --stage runtime-ready --persistent-data --output local/images/runtime-data.img
+python3 tools/build-runtime-payload.py \
+  --source local/builds/runtime-new/hackios-xnu-kernel --kernel /path/to/new/mach.development.bcm2837 \
+  --stage0 local/builds/stage0-metal-new --gmu-stage 14 --persistent-data --budget 240 \
+  --out local/images/runtime-data.bin
+python3 tools/cycle-runtime.py --image local/images/runtime-data.img --payload local/images/runtime-data.bin \
+  --persistent-data --budget 240 --diagnostics --diagnostics-after 160 --boot-threads \
+  --report local/rounds/runtime-data
+```
+
+上述仅为候选复现流程；桌面、多轮持久化和异常断电一致性的实际状态以 STATUS 为准。

@@ -61,7 +61,7 @@ def build(src,kernel,osroot,out):
         image=out/(label+'.apfs');run(['python3',src/'tools/apfs/mkapfs.py','-z','-o',image,'Songyuan='+str(tree)])
         if image.stat().st_size>32<<20:raise ValueError('RAM stage0 volume exceeds budget')
         artifacts[image.name]={'bytes':image.stat().st_size,'sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
-    report={'target':'songyuan','stage':'root-userland-candidate','os_build':version['ProductBuildVersion'],'artifacts':artifacts,'hardware_tested':False,'persistent_data':False,'root_rewritten':False}
+    report={'target':'songyuan','stage':'root-userland-candidate','os_build':version['ProductBuildVersion'],'artifacts':artifacts,'hardware_tested':False,'persistent_data':False,'persistent_data_capable':True,'root_rewritten':False}
     (out/'manifest.json').write_text(json.dumps(report,indent=2)+'\n');return report
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
