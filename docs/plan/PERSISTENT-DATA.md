@@ -17,3 +17,9 @@ init 将 Data 卷挂载到 /private/var，首次从原厂模板初始化，后�
 ## 4. 当前状态
 
 仅完成既有清单和候选范围分析，尚未检查候选区内容、创建文件系统或执行设备写入。当前系统存储路径是只读，仍需实现可写 Data 窗口。本方案可消除 RAM Data 容量限制并保留迁移成果，但不能保证同时解决 IOSurface 生命周期或 SpringBoard 的其他启动依赖。
+
+## 5. 部署准备（2026-12-12）
+
+用户已授权使用 unixnu 内部 Data 窗口、制作镜像并写入该窗口。分区改名没有技术必要，因此保持 unixnu 和 GPT 不变。不能据此覆盖整块 unixnu 或重写已有系统卷。
+
+已离线制作空白 16 GiB、Data role 0x40 的 APFS 候选镜像，apfsck 与 apfs-tool writable 检查通过。复现工具为 tools/build-data-image.py，仅生成本地镜像，不操作设备。镜像暂未部署：ADB/Fastboot 均无设备，尾部备份在首个身份查询前停止；且受限写入窗口、flush 错误传播及 init Data 挂载仍需接通。不能将离线镜像检查视为设备持久化验收。
