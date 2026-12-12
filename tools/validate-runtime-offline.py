@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Read candidate APFS/payload artifacts and check the post-pivot boot contract, without device access."""
+import argparse,hashlib,importlib,json,plistlib,struct,sys
+from pathlib import Path
+
+def sha(path):
+    h=hashlib.sha256()
+    with path.open('rb') as f:
+        for chunk in iter(lambda:f.read(1<<20),b''):h.update(chunk)
+    return h.hexdigest()
+
+def validate(userland,stage0,payload=None):
+    sys.path.insert(0,str(userland/'tools/apfs'))
+    apfs=importlib.import_module('apfs')
+    manifest=json.loads((stage0/'manifest.json').read_text())
+    if manifest['persistent_data'] or manifest['root_rewritten']:raise ValueError('requires RAM-only stage0')
+    report={'device_access':False,'hardware_verified':False,'images':{},'post_pivot_mountpoint':False}
+    volumes={}
+    for name in ['boot.apfs','helper.apfs']:
+        path=stage0/name
+        if path.stat().st_size>32<<20:raise ValueError('unexpected APFS size')
+        if sha(path)!=manifest['artifacts'][name]['sha256']:raise ValueError('APFS digest mismatch: '+name)
+        container=apfs.Container(str(path));volume=apfs.pick_volume(container,None);volumes[name]=volume
+        report['images'][name]={'sha256':sha(path),'bytes':path.stat().st_size}
+    boot,aux=volumes['boot.apfs'],volumes['helper.apfs']
+    def require(volume,path,kind):
+        entry=volume.lookup(path)
+        if entry is None or entry[1]!=kind:raise ValueError('missing or wrong object type: '+path)
+        return volume.inode(entry[0])
+    # A pivot moves the entire md0 root to /private/preboot. Its root-relative
+    # Cryptexes/OS becomes the mountpoint; md0/private/preboot/... does not.
+    for path in ['/Cryptexes','/Cryptexes/OS','/Cryptexes/App','/annibale','/flash','/dev','/System/Library/xpc']:
+        require(boot,path,4)
+    report['post_pivot_mountpoint']=True
+    binaries=[('boot','/sbin/launchd'),('helper','/sbin/init'),('helper','/bin/annsh'),('helper','/bin/input26-service'),('helper','/lib/libannibale-sb26.dylib')]
+    for which,path in binaries:
+        inode=require(boot if which=='boot' else aux,path,8);data=inode.contents()
+        if data[:4]!=b'\xcf\xfa\xed\xfe' or struct.unpack_from('<I',data,4)[0]!=0x100000c:raise ValueError('not ARM64 Mach-O: '+path)
+        if not inode.mode&0o111:raise ValueError('not executable: '+path)
+    def read(path):return require(aux,path,8).contents()
+    for name,fid,kind in aux.dir_entries(aux.lookup('/LaunchDaemons')[0]):
+        if kind==8 and name.endswith('.plist') and aux.inode(fid).mode&0o022:
+            raise ValueError('launchd plist is writable by group/other: '+name)
+    cache=plistlib.loads(read('/xpc/launchd.plist'))['LaunchDaemons']
+    for name in ['com.songyuan.annsh','com.annibale.input26','com.apple.SpringBoard','com.apple.backboardd']:
+        matching=[entry for entry in cache.values() if entry.get('Label')==name]
+        if len(matching)!=1:raise ValueError('launchd job missing or duplicated: '+name)
+    shell=next(entry for entry in cache.values() if entry.get('Label')=='com.songyuan.annsh')
+    if shell['ProgramArguments']!=['/annibale/bin/annsh']:raise ValueError('annsh path mismatch')
+    if read('/etc/rc').strip()!=b'exec /sbin/launchd.ios':raise ValueError('unexpected launchd entry')
+    if b'/annibale/lib/libannibale-sb26.dylib' not in read('/etc/inject.conf'):raise ValueError('missing inject configuration')
+    skeleton=read('/etc/var.skel')
+    if not skeleton or len(skeleton)>=131072:raise ValueError('invalid RAM Data skeleton size')
+    report['launchd_jobs']=len(cache);report['ram_data_skeleton_bytes']=len(skeleton)
+    if payload:
+        meta=json.loads(payload.with_suffix('.json').read_text())
+        if payload.stat().st_size>50<<20 or sha(payload)!=meta['sha256']:raise ValueError('payload size/hash mismatch')
+        data=payload.read_bytes()
+        if data[:4]!=b'XNUP' or struct.unpack_from('<I',data,4)[0]!=len(data)-8:raise ValueError('invalid XNUP length')
+        entries={};at=8;ended=False
+        while at+24<=len(data):
+            raw,size,reserved=struct.unpack_from('<16sII',data,at);at+=24
+            if not raw.strip(b'\0'):
+                if size or reserved or at!=len(data):raise ValueError('malformed payload terminator')
+                ended=True;break
+            name=raw.split(b'\0',1)[0].decode('ascii')
+            if name in entries or reserved or size>len(data)-at:raise ValueError('malformed payload entry')
+            entries[name]=data[at:at+size];at+=(size+15)&~15
+        if not ended:raise ValueError('unterminated payload')
+        for label,image in [('rdimage','boot.apfs'),('ramdisk','helper.apfs')]:
+            if hashlib.sha256(entries[label]).hexdigest()!=manifest['artifacts'][image]['sha256']:raise ValueError('embedded APFS does not match manifest')
+        for name,component in meta['components'].items():
+            if name not in entries or len(entries[name])!=component['bytes'] or hashlib.sha256(entries[name]).hexdigest()!=component['sha256']:
+                raise ValueError('payload component mismatch: '+name)
+        if entries.get('identity')!=b'v54\0':raise ValueError('wrong system resource identity')
+        text=entries['cmdline'].rstrip(b'\0').decode()
+        if text!=meta['cmdline']:raise ValueError('payload boot arguments differ from manifest')
+        cmd=text.split()
+        for token in ['bootcpu=7','cpus=1','ufs=2','ufs_native=0','root_apfs=ufs_root_os','loader_return_after='+str(meta['budget_seconds'])]:
+            if token not in cmd:raise ValueError('missing boot contract: '+token)
+        if any(token.startswith(('songyuantouch=','adreno8=','touchscreen=','pcie=')) for token in cmd):raise ValueError('unverified peripheral enabled')
+        report['payload_sha256']=sha(payload);report['payload_entries']=sorted(entries)
+    return report
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    for key in ['userland','stage0','output']:p.add_argument('--'+key,type=Path,required=True)
+    p.add_argument('--payload',type=Path);a=p.parse_args()
+    result=validate(a.userland.resolve(),a.stage0.resolve(),a.payload.resolve() if a.payload else None)
+    a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2))

@@ -36,4 +36,6 @@
 
 当前设备不在 ADB/Fastboot 列表，首次内核预检在任何重启或载荷传输之前停止。离线候选和复现步骤见 [运行态构建](BUILD-RUNTIME.md) 与 [本轮记录](progress/2026-12-12-runtime-candidate.md)。
 
+SystemOS 挂载点修正版已通过新目录补丁应用、loader/用户态重建、两个 APFS 独立结构及逐文件校验，未再次启动设备。详见 [离线校验记录](progress/2026-12-12-offline-validation.md)。
+
 详细边界见 [移植计划](plan/PORTING.md)，首轮实测见 [阶段记录](progress/2026-12-12-bootstrap.md)。

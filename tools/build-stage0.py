@@ -23,6 +23,9 @@ def build(src,kernel,osroot,out):
     run(['python3',src/'userland/mkjobs.py','--rest',osroot,aux/'LaunchDaemons',*jobs])
     for name in ['com.annibale.demo.plist','com.annibale.input26.plist']:shutil.copy2(src/'userland'/name,aux/'LaunchDaemons'/name)
     (aux/'LaunchDaemons/com.songyuan.annsh.plist').write_bytes(plistlib.dumps({'Label':'com.songyuan.annsh','ProgramArguments':['/annibale/bin/annsh'],'RunAtLoad':True,'KeepAlive':True,'StandardOutPath':'/dev/console','StandardErrorPath':'/dev/console'}))
+    # git archive/copy2 can preserve group-writable source modes. launchd
+    # definitions must never inherit those modes into the boot volume.
+    for plist in (aux/'LaunchDaemons').glob('*.plist'):plist.chmod(0o644)
     run(['python3',src/'userland/mkcache.py',osroot/'System/Library/xpc/launchd.plist',aux/'LaunchDaemons',aux/'xpc/launchd.plist'])
     (aux/'etc/rc').write_text('exec /sbin/launchd.ios\n');(aux/'etc/rc.jobs').write_text('# No synthetic input or hardware probes.\n')
     (aux/'etc/inject.conf').write_text('/annibale/lib/libannibale-sb26.dylib SpringBoard PosterBoard MercuryPosterExtension WidgetRenderer_Default SharingUIService Preferences lsd\n')
