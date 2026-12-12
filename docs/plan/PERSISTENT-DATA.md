@@ -37,3 +37,7 @@ init 将 Data 卷挂载到 /private/var，首次从原厂模板初始化，后�
 ## 8. 持久化真机进展（2026-12-12）
 
 首轮 240 秒启动确认 Data 可写，早期 APFS 统计为 76 次提交、1455 块写入、0 失败；RAM Data 为 0，迁移中可用内存约 4.8 GiB。正常 GPU service stop PASS，返回 Android，原根卷复核一致。第二轮成功重新挂载，首轮建立的检查目录仍存在，早期 29 次提交、844 块写入、0 失败，确认 Data 跨启动保留。桌面仍未接管：SystemAppMigrator 在 IXPlaceholder 系统应用占位安装同步调用等待，下一步检查 installcoordinationd/installd；不能将持久化通过当作桌面已进入。断电恢复尚未验收。
+
+## 9. 安装服务与后续写回问题（2026-12-12）
+
+本批三轮成功限时启动均正常归还 GPU、返回 Android，并复核原根卷清单及首块不变。第三轮取得安装服务线程，installcoordinationd 多个工作线程在 libremovefile 的 rmdir/unlink 系统调用阻塞于同一内核等待对象，installd 工作线程空闲。另发现约 103 秒 APFS 提交报告两个已映射但未送出的数据范围并以超时拒绝提交；早期 0 失败统计不能代表整轮无错误。当前需定位 vnode 删除、cluster/blockmap 与 APFS 待发送映射的生命周期及锁顺序，尚不能认定单一死锁根因，也未修改事务安全门限或丢弃待写映射。Data 基础读写与检查目录跨启动已通过，但完整迁移写入和异常一致性仍未通过；不得称为剩余问题全部修复。

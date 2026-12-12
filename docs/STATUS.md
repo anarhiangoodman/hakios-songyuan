@@ -117,3 +117,7 @@ SpringBoard 线程诊断轮已获取主线程与工作线程回溯，主线程�
 ## 19. unixnu 持久化 Data 候选（2026-12-12）
 
 用户授权后，完整备份并确认 unixnu 16–32 GiB 尾部全零，原系统卷清单不变。已建立独立 16 GiB APFS Data 镜像，完成可写检查；0014 内核/loader 与用户态 0002 增加固定范围写入、flush 错误传播、读回校验及显式 Data 挂载。候选编译、补丁复现和离线启动契约检查通过，既有 14 项测试通过。Data 已写入独立尾部并通过全量 SHA-256 读回验证，原根卷清单与首块不变；真机持久化启动仍在验收，不代表进入桌面；细节见 docs/plan/PERSISTENT-DATA.md。
+
+## 20. Data 部署与剩余 APFS 安装阻塞（2026-12-12）
+
+独立 16 GiB Data 已成功部署，完成全量读回摘要与原根卷复核。三轮限时启动正常返回 Android，检查目录跨启动保留，Data 不再使用 RAM，运行中约 4.8–5 GiB 可用内存。尚未进入桌面；安装迁移停于 IXPlaceholder/InstallCoordination，多个 rmdir/unlink 等待同一内核对象，同时出现 APFS 两个 blockmap 映射未送出导致提交超时。下一项应修复删除/cluster 写回的真实生命周期，不能跳过迁移、丢弃映射或将早期零失败统计当作整轮无故障。原始证据保留 local/rounds/songyuan-persistent-data-*。
