@@ -129,3 +129,7 @@ SpringBoard 线程诊断轮已获取主线程与工作线程回溯，主线程�
 ## 22. mobileactivationd 迁移退出修复（2026-12-12）
 
 0016 退出诊断捕获 SIGTRAP 与 Migration failed → Failed to query keychain。原厂 APFS 元数据确认 Keychains 应为 UID 64、GID 0、0755，模板却生成 root:root，securityd 无法建立数据库。用户态 0003 修复新建模板及既有 Data 目录所有权；真机已生成 keychain-2.db/WAL/SHM，mobileactivationd PID 64 保持运行，未再见原迁移陷阱。当前无定时返回并保持运行，桌面尚未验收；APFS 统计另见 6 次提交失败/慢速排空，仍待修复。14 项测试、离线契约与补丁应用通过。
+
+## 23. SpringBoard 接管屏幕与 Setup 白屏（2026-12-12）
+
+Keychains 权限修复后，同轮日志确认 SpringBoard 完成启动、成为屏幕 owner 并移除 BootUI。用户照片出现状态栏和 Home 指示条，但主体白屏；进程清单有 Setup，尚无桌面图标，不能验收桌面。Setup 主线程在运行循环，另有 DeviceManagement/Catalyst 的中断回调日志等待；还需查清设置向导场景。APFS 统计累计 17 次慢速排空/提交失败，存在少量 blockmap 范围未送出，不得将数据写回视为已修复。最后一次 ps 命令 USB 超时，停止写入与复位尝试，保留原始证据于 local/rounds/songyuan-keychain-owner。
