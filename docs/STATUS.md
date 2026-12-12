@@ -141,3 +141,7 @@ Keychains 权限修复后，同轮日志确认 SpringBoard 完成启动、成为
 ## 25. 触控恢复与源码直接提交（2026-12-12）
 
 按旧版 hakios-arm64e-songyuan 恢复核对 FocalTech PRAM/THP/报告链路，新增固件打包、显式触控开关、异常报告处理、GPI 停止和 SMMU 所有权/归还候选。内核编译及 18 项主机测试通过，触控 payload 离线校验通过；未访问设备，真实触控和归还尚未验收。按用户要求，累计本机修改已直接提交到 kernel/userland 各自 songyuan 分支，父仓库固定新提交并防止重复打补丁，没有推送。详见 [触控记录](progress/2026-12-12-touch.md)。
+
+## 26. 触控首批真机失败与对照（2026-12-13）
+
+触控候选两次在早期 XNU 启动后失去 USB，用户确认自动返回 Android。首次 Android 重启原因仅为 bootloader，pstore 为空，尚无可定位 panic。中间同内核/helper 仅关闭 songyuantouch 的对照可进入 launchd，并持续 backboardd/Metal 合成及 USB 日志；该轮由主机显式 stop，确认 returned 且资源释放后才重启 Android。最后触控轮仅取得早期内核日志，没有 IC/GPI 初始化日志。证据将范围收敛到触控启用路径，但不足以确定具体寄存器；本批三轮后停止设备操作，不再重复 boot。触控状态为真机失败待定位，不能标为支持；原始证据在 local/rounds/songyuan-touch-live、songyuan-touch-control、songyuan-touch-capture。
