@@ -85,7 +85,10 @@ def validate(userland,stage0,payload=None):
         persistent='songyuan_persistent_data=1' in cmd
         if meta.get('storage_writes_enabled') is not persistent:raise ValueError('write policy differs from boot arguments')
         if persistent and (not manifest.get('persistent_data_capable') or meta.get('data_window')!={'offset':16<<30,'bytes':16<<30}):raise ValueError('invalid persistent Data contract')
-        for token in ['bootcpu=7','cpus=1','ufs=2','ufs_native=0','root_apfs=ufs_root_os','loader_return_after='+str(meta['budget_seconds'])]:
+        if not meta['budget_seconds'] and any(t.startswith('loader_return_after=') for t in cmd):raise ValueError('live payload contains return timer')
+        required=['bootcpu=7','cpus=1','ufs=2','ufs_native=0','root_apfs=ufs_root_os']
+        if meta['budget_seconds']:required.append('loader_return_after='+str(meta['budget_seconds']))
+        for token in required:
             if token not in cmd:raise ValueError('missing boot contract: '+token)
         if any(token.startswith(('songyuantouch=','adreno8=','touchscreen=','pcie=')) for token in cmd):raise ValueError('unverified peripheral enabled')
         gpu=[token for token in cmd if token.startswith(('gpu=', 'adreno=', 'adreno_keep=', 'adreno_return='))]

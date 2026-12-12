@@ -48,3 +48,9 @@ python3 tools/cycle-runtime.py --image local/images/runtime-data.img --payload l
 python3 tools/cycle-runtime.py --image local/images/runtime-data.img --payload local/images/runtime-data-next.bin \
   --persistent-data --budget 240 --resume-from local/rounds/data-a --keep-loader --report local/rounds/data-b
 ```
+
+## 6. 无定时载荷与连续启动边界
+
+用户要求实时分析后主动切换载荷时，build-runtime-payload.py 使用 --budget 0，完全不生成 loader_return_after 参数；validate-runtime-offline.py 核对该参数确实不存在。观察脚本的主机超时仅结束本次读取，不代表要求内核返回或重启。需要换载荷时先 oem stop，并取得实际 returned 与资源释放证据；不在运行中直接覆盖载荷。
+
+首次驻留 loader 二次 stage/run 的无定时载荷出现 USB 失联并回 Android，原因尚未确认；不能把先前单轮资源释放通过写成连续启动已验收。相同载荷从全新 RAM loader 可进入用户态且日志正常，因此后续需专门验证 loader 重用生命周期。当前暂停盲目连续启动，但保留无定时运行方式，不以重新加入返回计时器处理此故障。
