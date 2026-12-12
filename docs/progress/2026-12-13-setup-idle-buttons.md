@@ -27,3 +27,11 @@ kernel 79f3bc3 提供显式 touch_irq_idle=1：空闲且 GPIO158 中断未置位
 候选 local/images/payload-songyuan-next-idle-buttons.bin 使用 bootcpu=7 cpus=8 ufs=2、持久化 Data、原生 dmd、触控空闲门控及电源键；没有返回计时。内核构建、helper 构建与载荷离线校验通过，hardware_verified 为 false。kernel 固定 79f3bc3，userland 固定 5f95891；源码修改已分别本地提交，不推送。
 
 GPU device 14 停止失败仍未解决，625d797 只增加具体失败阶段日志。下一轮需先验证原生 Setup、空闲 CPU/温度收敛、电源键锁屏唤醒与触控，再评估跳过 Setup。不得在 returned-held 状态再次 stage；软件恢复失败后停止操作，不能靠连续复位继续测试。
+
+## 6. 本轮真机结果
+
+用户授权启动后，从 Android 临时加载全新 RAM loader 和本候选，未刷 boot、未改 GPT、未设置返回计时。原生 dmd 进程正常启动；用户照片确认 Setup 语言选择列表已显示，发生在跳过偏好应用之前，因此白屏已取得实际改善，但完整首次设置流程未验收。
+
+随后按用户明确要求跳过 Setup，工具 --check 确认 23G90 与三个偏好有效，--apply 成功备份并合并。重载偏好进程和用户界面会话后，主机全分辨率截图确认 SpringBoard 桌面、应用图标与 Dock 已绘制。未以进程存在替代截图证据；此结果不代表应用操作、壁纸、触控多指或电源锁屏均已通过。
+
+本轮 PMIC 日志确认 arbiter 0x80000001、2048 通道、PMK8850 GEN3 HLOS APID 465 ready，真实按键效果仍待用户操作确认。截图时 APFS 为 1776 次提交、46151 次数据完成，0 失败、0 慢速排空、0 待映射/待 I/O。空闲温度和 GPU 停止仍未验收；设备保留运行，没有 stop 或再次 stage。证据保存在 local/rounds/songyuan-next-idle-buttons，偏好原件备份位于设备 Data 的 songyuan-setup-pref-backup 目录。
