@@ -9,18 +9,21 @@
     },
     "kernel": {
       "path": "hackios-xnu-kernel",
-      "url": "https://github.com/iola1999/hackios-xnu-kernel.git",
-      "commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f"
+      "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
+      "commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
+      "branch": "songyuan"
     },
     "userland": {
       "path": "hackios-xnu-userland",
-      "url": "https://github.com/iola1999/hackios-xnu-userland.git",
-      "commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc"
+      "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
+      "commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
+      "branch": "songyuan"
     },
     "TrollStore": {
       "path": "TrollStore",
-      "url": "https://github.com/iola1999/TrollStore.git",
-      "commit": "0aa937c4a0cf3a0cf043f099f7bb5c2c67dae964"
+      "url": "https://github.com/anarhiangoodman/TrollStore.git",
+      "commit": "0aa937c4a0cf3a0cf043f099f7bb5c2c67dae964",
+      "branch": "songyuan"
     }
   },
   "tutorial": {
