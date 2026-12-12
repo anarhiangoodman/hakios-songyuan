@@ -86,7 +86,9 @@ def validate(userland,stage0,payload=None):
         if meta.get('storage_writes_enabled') is not persistent:raise ValueError('write policy differs from boot arguments')
         if persistent and (not manifest.get('persistent_data_capable') or meta.get('data_window')!=({'offset':0,'bytes':32<<30} if meta.get('separate_disks') else {'offset':16<<30,'bytes':16<<30})):raise ValueError('invalid persistent Data contract')
         if not meta['budget_seconds'] and any(t.startswith('loader_return_after=') for t in cmd):raise ValueError('live payload contains return timer')
-        required=['bootcpu=7','cpus=1','ufs=2','ufs_native=0','root_apfs=ufs_root_os']
+        cpus=meta.get('cpus',1)
+        if cpus not in (1,8) or [t for t in cmd if t.startswith('cpus=')]!=[f'cpus={cpus}']:raise ValueError('CPU arguments differ from declared count')
+        required=['bootcpu=7',f'cpus={cpus}','ufs=2','ufs_native=0','root_apfs=ufs_root_os']
         if meta['budget_seconds']:required.append('loader_return_after='+str(meta['budget_seconds']))
         for token in required:
             if token not in cmd:raise ValueError('missing boot contract: '+token)
