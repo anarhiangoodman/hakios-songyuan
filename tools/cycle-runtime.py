@@ -50,6 +50,18 @@ try:
      time.sleep(2)
      (report/'threads.log').write_text(d.log())
      result['springboard_dump_reply']=d.fb('oem','sh dump '+candidates[-1])
+     time.sleep(2)
+     (report/'springboard-dump.log').write_text(d.log())
+    board=re.findall(r'annsh \d+\|\s+(\d+)\s+1\s+.*\sbackboardd(?:\r?$)',pslog,re.M)
+    if board:
+     result['backboard_dump_reply']=d.fb('oem','sh dump '+board[-1])
+     time.sleep(2)
+     (report/'backboard-dump.log').write_text(d.log())
+    for name in ['com.apple.datamigrator','com.apple.migrationpluginwrappe']:
+     found=re.findall(r'annsh \d+\|\s+(\d+)\s+1\s+.*\s'+re.escape(name)+r'(?:\r?$)',pslog,re.M)
+     if found:
+      d.fb('oem','sh dump '+found[-1]);time.sleep(2)
+      (report/(name+'-dump.log')).write_text(d.log())
    d.fb('oem','screenshot');d.fb('get_staged',str(report/'screen.bgra'))
    result['screen_geometry']=d.getvar('screen')
   if state!='running 0 0':break
