@@ -82,6 +82,9 @@ def validate(userland,stage0,payload=None):
         for token in ['bootcpu=7','cpus=1','ufs=2','ufs_native=0','root_apfs=ufs_root_os','loader_return_after='+str(meta['budget_seconds'])]:
             if token not in cmd:raise ValueError('missing boot contract: '+token)
         if any(token.startswith(('songyuantouch=','adreno8=','touchscreen=','pcie=')) for token in cmd):raise ValueError('unverified peripheral enabled')
+        gpu=[token for token in cmd if token.startswith(('gpu=', 'adreno=', 'adreno_keep=', 'adreno_return='))]
+        expected=['adreno=1','adreno_return=1'] if meta.get('gpu_probe')=='read-only-l1' else []
+        if gpu!=expected:raise ValueError('GPU arguments differ from declared read-only probe')
         report['payload_sha256']=sha(payload);report['payload_entries']=sorted(entries)
     return report
 if __name__=='__main__':

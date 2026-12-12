@@ -41,3 +41,11 @@ SystemOS 挂载点修正版已通过新目录补丁应用、loader/用户态重�
 随后三轮限时真机测试已通过 SystemOS 与原生用户态启动，目前阻塞为 WindowServer 无法初始化 Metal/OpenGLES；本批结束已返回 Android，详见 [用户态定位](progress/2026-12-12-native-userland.md)。早期候选失败记录保留，以上述后续结果为当前状态。
 
 详细边界见 [移植计划](plan/PORTING.md)，首轮实测见 [阶段记录](progress/2026-12-12-bootstrap.md)。
+
+## 5. A840v2 图形路径（2026-12-12）
+
+已根据本机 Android DT 和 sysfs 证据整理 SM8850 Adreno 840v2 后端：GPU 节点为 `qcom,kgsl-3d0@3d00000`，芯片 ID `0x44050a01`，固件命名沿用本机匹配的 `gen80200_*` 清单。新增 `0003-songyuan-a840v2-probe.patch`，把历史 A840v2 代码拆成小于 1200 行的片段并接入 XNU 文件清单；编译通过。
+
+当前只允许 `adreno=1 adreno_return=1` 的只读 L1 探针。它读取 cmd-db、GCC 状态和 GPUCC 识别信息，不主动打开时钟、不加载 GMU、不启用 DMA、不注册 Metal 服务；`adreno>1`、`gpu=1` 仍拒绝。A830 的多上下文接口尚未冒充为 A840v2 能力，提交、SMMU、GMU、cache/fence 和停机归还仍需逐项验证。
+
+Android 侧已复核设备为 `songyuan` / `Adreno840v2`，频率表最高 1.2 GHz，DT 芯片 ID 与内核常量一致。新增 `--gpu-probe` 载荷选项和离线参数校验；未进行本轮真机启动，未修改 unixnu、GPT 或持久化数据。
