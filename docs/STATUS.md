@@ -229,3 +229,9 @@ native-scanout-probe 从全新 RAM loader 实机启动、截图确认桌面。�
 ## 47. 壁纸图库服务已在真机启动（2026-12-14）
 
 壁纸服务候选已从原厂 Fastboot 临时启动。确认 duetexpertd 和 mobileassetd 均在运行，LaunchServices 仍返回一条 Mercury 记录。进入设置的「添加新墙纸」后，间隔 21 秒的两张截图均显示空白内容区。桌面为黑底，进程列表未见 Mercury，PosterBoard 首轮已知扩展列表仍为空。iDroid 的按需服务方案已接通本机服务链，图库渲染和默认壁纸仍未通过。Data 快照计 2957 次提交、0 次失败或慢速排空。设备保留在 iOS 运行状态。
+
+## 48. PosterBoard 降采样纹理修正候选（2026-12-14）
+
+真机日志显示 PosterBoard 的 downsample_4_frag_lph 从未带 ShaderRead 用途的纹理采样，AIR 拒绝该次绘制并将命令缓冲标为失败。驱动现在在 PosterBoard 的兼容单采样二维颜色纹理分配时请求采样绑定，涵盖独立纹理、缓冲区纹理和直接导入 IOSurface 三条路径。保留原描述符用途、原有格式与绑定校验，排除 memoryless 和 framebuffer-only 纹理。图库回调仍有一条重复提交当前图库对象的错误，和绘制拒绝的关系待真机确认。
+
+新 arm64e Metal bundle 已编译，RAM 载荷通过离线校验。切换前查询 xnuloader 状态超时，未发送 stop 或新载荷。设备状态未知，待原厂 Fastboot 重新枚举后复查降采样错误及图库和桌面实际内容。

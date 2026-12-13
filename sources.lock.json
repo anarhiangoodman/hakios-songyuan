@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "6a1c0149dde5f05bf1bed8b6f96bdbde520cae77",
+      "commit": "10566567ef5b71222b41a40817a06ab60977276e",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -166,6 +166,10 @@
         {
           "file": "0039-songyuan-runtime-inbox-gate.patch",
           "sha256": "abc75259dd834f38b2793655ee32b217c41d372ce57bedcad79e7b9fa49281fb"
+        },
+        {
+          "file": "0040-songyuan-posterboard-sampleable-textures.patch",
+          "sha256": "1bbd72e5a91f0b3eaac7075291299f6f34bfcbe99178f1666d32dec155b36fe7"
         }
       ]
     },

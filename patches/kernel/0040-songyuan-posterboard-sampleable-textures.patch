@@ -1,0 +1,102 @@
+From 10566567ef5b71222b41a40817a06ab60977276e Mon Sep 17 00:00:00 2001
+From: anarhiangoodman <founv@foxmail.com>
+Date: Mon, 14 Dec 2026 03:54:52 +0800
+Subject: [PATCH] metal: allocate sampleable PosterBoard colour intermediates
+
+---
+ .../userland-driver/annibalemetal_device.inc  |  1 +
+ tools/userland-driver/annibalemetal_diag.inc  | 39 +++++++++++++++++++
+ .../userland-driver/annibalemetal_texture.inc |  8 +++-
+ 3 files changed, 46 insertions(+), 2 deletions(-)
+
+diff --git a/tools/userland-driver/annibalemetal_device.inc b/tools/userland-driver/annibalemetal_device.inc
+index 12d4352..0fddf60 100644
+--- a/tools/userland-driver/annibalemetal_device.inc
++++ b/tools/userland-driver/annibalemetal_device.inc
+@@ -696,6 +696,7 @@ rw_image_uuid(const void *addr, char *out, size_t out_size)
+ 		.usage = (unsigned)[descriptor usage],
+ 	};
+ 	struct rwa_texture_shape made = shape;   /* rw_one_sample */
++	rw_poster_sampleable_texture(descriptor, &made);
+ 
+ 	if (rw_one_sample() && made.sample_count > 1) {
+ 		made.sample_count = 1;
+diff --git a/tools/userland-driver/annibalemetal_diag.inc b/tools/userland-driver/annibalemetal_diag.inc
+index 2129ed1..29a4b35 100644
+--- a/tools/userland-driver/annibalemetal_diag.inc
++++ b/tools/userland-driver/annibalemetal_diag.inc
+@@ -51,6 +51,45 @@ rw_runtime_env(void)
+ 	}
+ }
+ 
++/* The stock PosterBoard compositor samples ordinary colour intermediates that
++ * some private QuartzCore descriptors omit ShaderRead from. Request a sampler
++ * binding at allocation; keep the descriptor's reported usage and the normal
++ * AIR validation. Memoryless and framebuffer-only targets cannot be sampled. */
++static void
++rw_poster_sampleable_texture(MTLTextureDescriptor *descriptor, struct rwa_texture_shape *shape)
++{
++	const char *process = getprogname();
++	if (!process || strcmp(process, "PosterBoard") || !shape->usage ||
++	    (shape->usage & MTLTextureUsageShaderRead) ||
++	    shape->type != MTLTextureType2D || shape->sample_count != 1 ||
++	    descriptor.storageMode == MTLStorageModeMemoryless)
++		return;
++
++	SEL framebufferOnly = sel_registerName("framebufferOnly");
++	if ([descriptor respondsToSelector:framebufferOnly] &&
++	    ((BOOL (*)(id, SEL))objc_msgSend)(descriptor, framebufferOnly))
++		return;
++
++	switch (shape->pixel_format) {
++	case MTLPixelFormatRGBA8Unorm:
++	case MTLPixelFormatRGBA8Unorm_sRGB:
++	case MTLPixelFormatBGRA8Unorm:
++	case MTLPixelFormatBGRA8Unorm_sRGB:
++	case MTLPixelFormatRGB10A2Unorm:
++	case MTLPixelFormatBGR10A2Unorm:
++	case MTLPixelFormatRGBA16Float:
++		break;
++	default:
++		return;
++	}
++
++	shape->usage |= MTLTextureUsageShaderRead;
++	static atomic_uint promoted;
++	if (atomic_fetch_add_explicit(&promoted, 1, memory_order_relaxed) < 8)
++		rw_print("PosterBoard texture: added sampler binding for format %u, %ux%u, usage %#x\n",
++		    shape->pixel_format, shape->width, shape->height, shape->usage);
++}
++
+ /*
+  * ANNIBALE_SYNC_DRAWS=1 (package.py SYNC_JOBS): every draw is flushed and waited for before the
+  * next one is recorded. A GPU hang closes submissions for the rest of the boot and the kernel names
+diff --git a/tools/userland-driver/annibalemetal_texture.inc b/tools/userland-driver/annibalemetal_texture.inc
+index 2e605c9..ed3a9f9 100644
+--- a/tools/userland-driver/annibalemetal_texture.inc
++++ b/tools/userland-driver/annibalemetal_texture.inc
+@@ -613,7 +613,9 @@ region_words_suspect(const void *texture, const uint64_t *word, const void *byte
+ 		rw_print("texture over buffer %u: format %u %ux%u, %lu bytes a row at offset %lu\n",
+ 			 said++, shape.pixel_format, shape.width, shape.height,
+ 			 (unsigned long)bytesPerRow, (unsigned long)offset);
+-	texture = mesa.texture_from_buffer([_owner mesaDevice], &shape, _mesa, offset,
++	struct rwa_texture_shape made_shape = shape;
++	rw_poster_sampleable_texture(descriptor, &made_shape);
++	texture = mesa.texture_from_buffer([_owner mesaDevice], &made_shape, _mesa, offset,
+ 					   (unsigned)bytesPerRow, why, sizeof(why));
+ 	if (__builtin_expect(rw_g32_probe_limit() != 0, 0)) {
+ 		rw_g32_probe_buf_tex(&shape, [self contents], (size_t)[self length],
+@@ -879,7 +881,9 @@ rw_surface_through_copy(AnnibaleMetalDevice *device, MTLTextureDescriptor *d, vo
+ 			rw_print("surface plane %lu copy allocation failed\n", (unsigned long)p);
+ 		return copy;
+ 	}
+-	texture = ann_texture_for_surface(_mesa, &took, p, (const struct ann_texture_shape *)&shape,
++	struct rwa_texture_shape made_shape = shape;
++	rw_poster_sampleable_texture(d, &made_shape);
++	texture = ann_texture_for_surface(_mesa, &took, p, (const struct ann_texture_shape *)&made_shape,
+ 					 &client_memory, why, sizeof(why));
+ 	if (texture == NULL && client_memory) {
+ 		copy = rw_surface_through_copy(self, d, s, p, &took, allocation_base);
+-- 
+2.50.1 (Apple Git-155)
+

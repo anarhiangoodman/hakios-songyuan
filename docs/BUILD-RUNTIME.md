@@ -100,3 +100,7 @@ python3 tools/cycle-runtime.py --image local/images/runtime-data.img --payload l
 ## 8. 壁纸图库服务候选
 
 构建第 7 节的辅助卷时加入 `--wallpaper-cache <同版原厂 launchd.plist> --wallpaper-os <23G90 OS.apfs>`。打包器核验原厂缓存及两项服务程序，从同版缓存恢复 duetexpertd 和 mobileassetd 的按需启动定义。离线校验检查两项任务同时存在、匹配各自的 MachServices、镜像中的 plist 与启动缓存一致。上机分别验证设置中的「添加新墙纸」和实际主屏壁纸。
+
+## 9. 更换辅助卷中的 Metal 插件
+
+从固定源码编译 `AnnibaleMetal`，使用 `tools/add-display-diagnostics.py --metal-bundle` 将新插件替换到已有 Metal 辅助卷副本。工具检查 arm64e、代码签名及镜像摘要，离线校验会复核打包后的插件哈希。第 8 节的壁纸任务定义随辅助卷保留。
