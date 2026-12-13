@@ -38,4 +38,4 @@ FDT 指向 `remoteproc-adsp@03000000`，固件为 `adsp.mdt` 与 `adsp_dtb.mdt`�
 
 ## 9. 亮度与亮度滑块
 
-原厂 DSI0 和 DSI1 控制器为 `0x09ac0000` 和 `0x09ac3000`。主显示默认 panel phandle 指向 NT37801 FHD+ command，DCS 背光范围 `0x000a..0x0fff`，Android 逻辑亮度上限 `0x1fff`。真机先匹配实际面板身份和继承的 DSI 命令模式，再单独验证 `0x52` 读回。新增 songyuan 板级亮度表，将 CoreBrightness 的逻辑亮度单调映射到 DBV，按面板定义处理零值和最低亮度。通过已知中间值验证 `0x51` 写入与 `0x52` 回读一致后，再接 `AppleARMBacklight`。双 VIG 零拷贝、休眠唤醒和设置/控制中心滑块都要产生一致的面板亮度。参考 [K90 亮度调用链](../../upstream/k90-workspace/docs/analysis/2026-11-02-brightness-control.md) 及 `MiniFramebufferDCS.inc` 的命令和读回代码。
+现有 `flip_start()` 在 SONGYUAN_PORT 下先返回，K90 的 `dcs_start()` 和硬编码地址 `0x0ae94000` 因此都在该路径之外。原厂 DSI0 和 DSI1 控制器为 `0x09ac0000` 和 `0x09ac3000`。主显示默认 panel phandle 指向 NT37801 FHD+ command，DCS 背光范围 `0x000a..0x0fff`，Android 逻辑亮度上限 `0x1fff`。真机先匹配实际面板身份和继承的 DSI 命令模式，再单独验证 `0x52` 读回。新增 songyuan 板级亮度表，将 CoreBrightness 的逻辑亮度单调映射到 DBV，按面板定义处理零值和最低亮度。通过已知中间值验证 `0x51` 写入与 `0x52` 回读一致后，再接 `AppleARMBacklight`。双 VIG 零拷贝、休眠唤醒和设置/控制中心滑块都要产生一致的面板亮度。参考 [K90 亮度调用链](../../upstream/k90-workspace/docs/analysis/2026-11-02-brightness-control.md) 及 `MiniFramebufferDCS.inc` 的命令和读回代码。
