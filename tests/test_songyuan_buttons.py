@@ -12,13 +12,19 @@ class Buttons(unittest.TestCase):
 static int count,types[8],codes[8];
 static void annibale_touch_post(int t,unsigned c,int x,int y){types[count]=t;codes[count++]=c;}
 '''+source[a:b]+'''
-int main(void){struct syb_key p={.mask=128,.code=1},v={.mask=64,.code=3};
+int main(void){struct syb_key p={.mask=128,.code=1},v={.mask=64,.code=3},u={.mask=1,.code=2,.samples=3,.active_low=true};
  syb_update(&p,128);syb_update(&p,128);assert(!count && !p.live);
  syb_update(&p,0);syb_update(&p,0);assert(!count && p.live);
  syb_update(&p,128);syb_update(&p,0);syb_update(&p,0);assert(!count);
  syb_update(&p,128);syb_update(&p,128);syb_update(&p,128);assert(count==1 && types[0]==4 && codes[0]==1);
  syb_update(&v,0);syb_update(&v,0);syb_update(&v,64);syb_update(&v,64);assert(count==2 && codes[1]==3);
- syb_update(&p,0);syb_update(&p,0);assert(count==3 && types[2]==5 && codes[2]==1);return 0;}
+ syb_update(&p,0);syb_update(&p,0);assert(count==3 && types[2]==5 && codes[2]==1);
+ syb_update(&u,0);syb_update(&u,0);syb_update(&u,0);assert(count==3 && !u.live);
+ syb_update(&u,1);syb_update(&u,1);syb_update(&u,1);assert(count==3 && u.live);
+ syb_update(&u,0);syb_update(&u,0);assert(count==3);
+ syb_update(&u,0);assert(count==4 && types[3]==4 && codes[3]==2);
+ syb_update(&u,1);syb_update(&u,1);syb_update(&u,1);
+ assert(count==5 && types[4]==5 && codes[4]==2);return 0;}
 '''
   with tempfile.TemporaryDirectory() as td:
    p=pathlib.Path(td);(p/'t.c').write_text(body);subprocess.run(['clang','-fsanitize=address,undefined',p/'t.c','-o',p/'t'],check=True);subprocess.run([p/'t'],check=True)
