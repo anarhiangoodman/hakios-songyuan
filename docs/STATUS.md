@@ -183,3 +183,7 @@ Keychains 权限修复后，同轮日志确认 SpringBoard 完成启动、成为
 ## 36. NativeMetal/零拷贝第一阶段契约（2026-12-13）
 
 用户反馈 120 Hz 配置没有改善，实际高刷新率继续记为未通过。已实现 kernel 1a63713 的显式 DPU v13 只读拓扑/SMMU/扫描计数探针及严格表面栅栏交接，编译和离线载荷校验通过；NativeMetal 前端尚未替换，DPU 零拷贝尚未接通。取得已更名 AdrenoMetal 的固定 NativeMetal 源码，确认其仍经 metal2vulkan/Turnip，按接口契约评估接入。准备实机切换时首次 xnuloader getvar result 查询 20 秒无应答，未发送 stop 或 stage，按工作约定停止设备命令并请求用户手动返回 Android。详见 [NativeMetal 与零拷贝计划](plan/NATIVE-SCANOUT.md)。
+
+## 37. 本机 DPU v13 拓扑与面板扫描已读取（2026-12-13）
+
+native-scanout-probe 从全新 RAM loader 实机启动、截图确认桌面。读取 CTL0→INTF1、VIG0+VIG1、显示 SMMU bank2；100009 微秒内 INTF 增加 12 帧，表明面板扫描约 120 Hz，但实际新画面帧率仍未达标。零拷贝未启用，壁纸/空闲高 CPU 仍待修复。本轮 APFS 1673 次提交、0 失败/慢速排空。设备保留运行，详见 [首次实机结果](plan/NATIVE-SCANOUT.md#7-首次实机拓扑读取)。

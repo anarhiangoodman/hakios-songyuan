@@ -35,3 +35,11 @@ songyuan_scanout_fence=1 显式开启严格显示候选：等待超时或写入�
 第一阶段载荷为 local/images/payload-songyuan-native-scanout-probe.bin，无定时返回，使用相同持久化 Data、已通过的触控与按键、120 Hz 软件节拍。没有重分区或刷 boot。首次实机读取前必须成功释放旧 GPU 资源；returned-held 状态不允许 stage 或连续复位。原始构建、校验、日志留在 local/builds 和 local/rounds/songyuan-native-scanout-probe。
 
 本轮准备切换时，首次 fastboot getvar result 查询 20 秒超时；尚未发出 stop，也没有 stage 新载荷。与此前明确 returned-held 不同，这次只能确认命令通道无回应，不能推断内核 panic、自动回 Android 或 GPU 归还结果。已停止进一步设备命令，请求用户手动恢复 Android 后再读本机 DPU 状态。
+
+## 7. 首次实机拓扑读取
+
+用户授权后 Android 重新枚举，从全新 RAM loader 启动 native-scanout-probe 候选成功，annsh 就绪，截图确认桌面图标和 Dock 绘制。DPU 实机版本 d0000000，CTL0 的 INTF mask=2、fetch=0x30000，两条 VIG REC0 均读 0xfc800000、pitch=4800，当前地址读回一致。显示流 0x800 匹配 slot2、SMR=0x80020800、S2CR=2、bank2、SCTLR=0xe0；FSR=0x400 是格式字段，不将其误报为 translation fault。
+
+INTF1 在 100009 微秒内增加 12 帧、tear 计数无变化，说明开机面板扫描约 120 Hz；该读数只是一段短窗口，不等于长期稳定扫描或新画面 120 fps。探针保持 scanout_enabled=0，没有硬件写入。两次合成滑动的主机采样混合等待/动画窗口 5.2 秒内帧计数增加 115，不能作精确跟手 FPS，但明确没有证明 120 fps；需后续逐帧栅栏及锁存关联测量。
+
+APFS 本轮采样 1673 次提交、33847 次完成、0 失败/慢速排空、无待映射及在途 I/O。PerfPowerServices 仍有显著 CPU 累计，壁纸仍为黑色。设备保持 running 0 0，未发送 stop/reboot 或加载第二个载荷。真机结果仅验收第一阶段只读拓扑路径及桌面仍可绘制，不宣告 NativeMetal 替换、DPU 零拷贝或性能改善。
