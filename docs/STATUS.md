@@ -179,3 +179,7 @@ Keychains 权限修复后，同轮日志确认 SpringBoard 完成启动、成为
 ## 35. 120 Hz 候选首次真机结果（2026-12-13）
 
 已从 Android 全新 RAM 启动候选，设置页面正常绘制且持久化 Setup 标记保留。120 Hz CoreAnimation/软件节拍发布成功，但实际硬件帧率尚未通过；SMC 首版未消除 PerfPowerServices 高 CPU，壁纸原生扩展刷新已回调但仍缺内容，均保留为未解决。APFS 本轮 2179 次提交、0 失败/慢速排空。用户要求优先参考 UniXNU NativeMetal，后续按本机 A840v2 的提交/完成、IOSurface 和 DPU 栅栏契约评估迁移，详见 [真机结果](progress/2026-12-13-display-power.md#8-120-hzsmc壁纸候选首次上机)。
+
+## 36. NativeMetal/零拷贝第一阶段契约（2026-12-13）
+
+用户反馈 120 Hz 配置没有改善，实际高刷新率继续记为未通过。已实现 kernel 1a63713 的显式 DPU v13 只读拓扑/SMMU/扫描计数探针及严格表面栅栏交接，编译和离线载荷校验通过；NativeMetal 前端尚未替换，DPU 零拷贝尚未接通。取得已更名 AdrenoMetal 的固定 NativeMetal 源码，确认其仍经 metal2vulkan/Turnip，按接口契约评估接入。准备实机切换时首次 xnuloader getvar result 查询 20 秒无应答，未发送 stop 或 stage，按工作约定停止设备命令并请求用户手动返回 Android。详见 [NativeMetal 与零拷贝计划](plan/NATIVE-SCANOUT.md)。

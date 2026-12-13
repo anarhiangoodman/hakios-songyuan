@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "a36e78929aacabb98425aad4d5466b8e2a7a567d",
+      "commit": "1a63713f5f0554d09c759867c63cc0f9cd819c14",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -142,6 +142,10 @@
         {
           "file": "0033-songyuan-smc-index-end.patch",
           "sha256": "dca1a60983b0f366a45fb0c56fc8b375155d64c67aed357d7e7a2b42c03ed35d"
+        },
+        {
+          "file": "0034-songyuan-native-scanout-contract.patch",
+          "sha256": "6cc77bec0efb24f6db0bafcc862c4555d0713350a415ab33de0599bfe80eb961"
         }
       ]
     },

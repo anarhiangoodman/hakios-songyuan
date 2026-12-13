@@ -30,3 +30,4 @@
 0031-songyuan-gpu-stop-diagnostics.patch
 0032-songyuan-touch-idle-poll.patch
 0033-songyuan-smc-index-end.patch
+0034-songyuan-native-scanout-contract.patch
