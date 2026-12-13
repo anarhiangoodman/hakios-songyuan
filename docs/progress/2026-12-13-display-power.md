@@ -43,3 +43,13 @@ PerfPowerServices 的一条低优先级线程持续占用接近一个 CPU；三�
 已核对用户补充的 dodge、xuanwu、pudding、data-a-live、UniXNU-myron 和 NativeAdreno-myron 的指定源码范围，固定提交和适用边界见 [图形参考核对](../analysis/GRAPHICS-REFERENCES.md)。pudding/data-a-live 证实 0xd0000000 为 DPU13 版本编码，实际 MDSS 基址与本机同为 0x09800000。NativeAdreno-myron 明确针对 A740，不作为 A840v2 的寄存器来源。
 
 已编译 userland 17b4b07 的显式原生 PosterBoard 扩展提供者重试候选，并打包 local/images/payload-songyuan-poster120-smc.bin。仅对 23G90 且 knownExtensions 为空时走原生 provider/update 路径，限制次数，不使用 xuanwu 的固定 ivar 锁偏移或临时背景覆盖。尚未真机验证，不能宣称壁纸修复。此前的 GPU returned-held 恢复边界继续有效。
+
+## 8. 120 Hz/SMC/壁纸候选首次上机
+
+用户再次授权实机测试，已发现 Android 正常在线，从全新 RAM loader 启动 poster120-smc 候选，无刷写、无返回计时。屏幕截图确认设置的“关于本机”正常绘制，持久化 Data 与 Setup 完成标记跨启动保留。内核日志确认 IOMFBDisplayRefresh 120 Hz、frames paced at 120；这是节拍配置生效，不是硬件 120 fps 验收。当前没有本机 DPU 锁存计数，五秒混合静置/绘制窗口不得用作手势 FPS。
+
+SMC 首版修正未消除 PerfPowerServices 热循环：五秒进程采样其累计 CPU 增长约 4.33 秒，sharingd 增长约 3.56 秒。再次采样仍见 libSMC/Powerlog 枚举路径，需补实际 user-client 返回值诊断；保留真实失败结果，不能宣称温控修复。主机算法测试通过不足以证明真机整个协议调用成功。
+
+PosterBoard 扩展刷新回调已完成，但 knownExtensions 首次为 0；lsprobe 确认共享存储版本 61、Extensions 目录 6 项、数据库 49152 字节。存储子目录存在不等于提供者已完成注册，壁纸仍待进一步定位。当前 APFS 2179 次提交、67124 次数据完成，0 失败/慢速排空、无待映射/在途 I/O；不据此扩大为全部压力场景已修复。
+
+用户建议参考 UniXNU Metal GPU 驱动。下一阶段优先核对 NativeMetal 后端契约、BO/IOSurface 生命周期、命令提交/完成和 GPU→DPU 栅栏，保留已能进入系统的基线作对照。当前 AIR/Mesa 为 GPU 执行的着色器转换路径，不等同 CPU 软件渲染；NativeMetal 也需要把 Apple 着色器适配到目标 GPU，不能仅按“原生/转译”名字预判性能。迁移以实际提交等待、编译耗时、逐帧结果和显示拷贝读数决定，不整体照搬 A740 驱动。

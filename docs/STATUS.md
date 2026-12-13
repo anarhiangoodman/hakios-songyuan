@@ -175,3 +175,7 @@ Keychains 权限修复后，同轮日志确认 SpringBoard 完成启动、成为
 ## 34. 触控按键用户验收及显示/功耗候选（2026-12-13）
 
 用户确认触控、电源键锁屏唤醒正常，静置仍明显温热、画面低帧率且无壁纸。已定位 60 Hz 默认软件节拍及 SMC 索引枚举不终止造成的 Powerlog 热循环，修正候选通过内核构建、31 项测试及离线载荷校验。壁纸服务/数据库可打开，但壁纸层及快照为空、未见 Mercury 扩展，尚未修复。切换前有序 stop 再次因 GPU device 14 返回 returned-held，未加载新候选，停止设备命令并请求手动恢复 Android。详见 [显示与功耗记录](progress/2026-12-13-display-power.md)。
+
+## 35. 120 Hz 候选首次真机结果（2026-12-13）
+
+已从 Android 全新 RAM 启动候选，设置页面正常绘制且持久化 Setup 标记保留。120 Hz CoreAnimation/软件节拍发布成功，但实际硬件帧率尚未通过；SMC 首版未消除 PerfPowerServices 高 CPU，壁纸原生扩展刷新已回调但仍缺内容，均保留为未解决。APFS 本轮 2179 次提交、0 失败/慢速排空。用户要求优先参考 UniXNU NativeMetal，后续按本机 A840v2 的提交/完成、IOSurface 和 DPU 栅栏契约评估迁移，详见 [真机结果](progress/2026-12-13-display-power.md#8-120-hzsmc壁纸候选首次上机)。
