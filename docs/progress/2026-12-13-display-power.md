@@ -75,3 +75,9 @@ kernel 7ba00e1 实现已持有 IOSurface 的真实 4 KiB 物理页导出，供�
 关键反证：两次 kern.annibale.smc_protocol 的 calls、malformed、index_end、missing 均为 0，而 PerfPowerServices 在约三秒内累计 CPU 增长约 3.42 秒。先前“错误枚举终止状态导致当前高 CPU”的因果判断被实机否定：libSMC 热路径并没有到达这个 AppleSMCUserClient。下一步检查服务匹配、打开连接与用户客户端创建失败，不能继续把 0xb8 返回值修正写成已解决发热。已有首版候选保留为失败实验记录。
 
 DPU 仍读到约 120 Hz 扫描，但本轮 tear 差值异常回绕，不能用该值推算刷新率或将其作故障结论；后续探针应核实该寄存器语义。零拷贝仍关闭。APFS 1749 次提交、46764 次完成、0 失败/慢速排空，无待映射/在途 I/O。设备保留 running，未 stop 或重启，原始记录位于 local/rounds/songyuan-native-pages。
+
+## 12. 壁纸扩展注册链的最新实测（2026-12-14）
+
+最新候选载荷进入桌面，截图仍无壁纸。PosterBoard 工作线程确实进入原生 store lookup，执行 attempt 0..3；每次 updateExtensionsAndNotifyWhenComplete 回调成功返回，但 knownExtensions 仍为 0。共享 launchd cache 中确实保留 AppExtensions 733 项和 SystemLibraryTreeState 3157 项，且缓存包含 MercuryPosterExtension.appex 的 bundle 信息（com.apple.MercuryPoster、PRSupportedRoles=PRPosterRoleLockScreen、EXExtensionPointIdentifier=com.apple.posterkit.provider）以及 extensionkitservice 条目。因此缺口已从“缓存丢失”收敛到运行态 ExtensionKit/PlugInKit 注册或服务启动，不再继续盲目重试。
+
+尝试重启 extensionkitse 的 annsh 命令未完成，已中止；没有继续重启 lsd、PosterBoard 或复位设备。当前设备仍运行，设备命令暂停。下一步应增加 ExtensionKit service 的 bootstrap/launch failure 诊断，核对 extensionkitservice 的 job 是否能执行其 OS cryptex 路径，再决定是否补一个严格匹配原缓存的 XPC 服务入口。不能把写入 AppExtensions plist 或手动伪造 knownExtensions 当作修复。

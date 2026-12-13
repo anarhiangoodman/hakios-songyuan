@@ -199,3 +199,7 @@ native-scanout-probe 从全新 RAM loader 实机启动、截图确认桌面。�
 ## 40. 壁纸注册链与 SMC 热循环反证（2026-12-14）
 
 最新候选已实机进入桌面，壁纸工作线程与三轮刷新完成，但原生 knownExtensions 始终为 0，壁纸未解决。SMC 客户端计数两次均为 0、PerfPowerServices 仍持续高 CPU，否定此前把本轮热循环归因于客户端枚举终止码的判断，后续检查服务匹配/连接建立。APFS 本轮 1749 次提交、0 失败/慢速排空，设备保持运行；NativeMetal 替换、DPU 零拷贝及高帧率仍未完成。详见 [本轮反证](progress/2026-12-13-display-power.md#11-最新候选实机扩展发现仍为空smc-原假设被否定2026-12-14)。
+
+## 41. 壁纸缺口收敛到运行态 ExtensionKit 注册（2026-12-14）
+
+最新实机确认原生壁纸扩展刷新回调执行四次但 knownExtensions 仍为 0；共享 launchd cache 保留 AppExtensions、SystemLibraryTreeState、MercuryPosterExtension 与 extensionkitservice 条目。问题从缓存缺失收敛到运行态 ExtensionKit/PlugInKit 注册或服务启动，已停止盲目重试；一次 restart extensionkitse 命令未完成并已中止，未重启 lsd/PosterBoard。NativeMetal 和 DPU 零拷贝仍按计划推进。详见 [壁纸注册链实测](progress/2026-12-13-display-power.md#12-壁纸扩展注册链的最新实测2026-12-14)。
