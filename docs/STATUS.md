@@ -207,3 +207,7 @@ native-scanout-probe 从全新 RAM loader 实机启动、截图确认桌面。�
 ## 42. LaunchServices 时序探针与 NativeMetal边界（2026-12-14）
 
 壁纸问题收敛到 cryptex graft 后 LaunchServices 缓存重建与 ExtensionKit 注册时序，新增只读 marker/cache 探针；没有删除 Data 缓存或重启服务。NativeMetal/DPU 仍只完成 fence 和物理页导出基础，未启用硬件零拷贝写入。当前运行态目录命令卡住，设备操作暂停。详见 [时序探针记录](progress/2026-12-13-display-power.md#13-launchservices-重建时序探针与当前边界2026-12-14)。
+
+## 43. Mercury 独立注册查询与扫描子区间修正（2026-12-14）
+
+新增只读 lsprobe --wallpaper-registry，直接查询目标原生 LSPlugInKitProxy，区分磁盘 bundle 与实际注册；修正子 IOSurface 导出不得越过 backingLength。35 项测试、内核及用户态构建通过，新载荷离线校验通过，未上机。撤回将 lsd.system 缺失或 cryptex marker 直接视作根因的推断，二者尚未证明，不改 feature flag、不删除 Data 缓存。壁纸、流畅度和 NativeMetal 替换仍未解决。详见 [注册查询记录](progress/2026-12-13-display-power.md#14-校正注册假设并加入独立-mercury-查询2026-12-14)。

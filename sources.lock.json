@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "7ba00e1a88b49daf6a530dad908a3d8fe3151551",
+      "commit": "5defc644f277da5a643fabd4f7a07c9c52cf1e82",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -154,13 +154,17 @@
         {
           "file": "0036-songyuan-scanout-page-export.patch",
           "sha256": "96565c5a57d2f6e6fc9dd8931763a99dbb1f25eac02f34b40b29976c56495643"
+        },
+        {
+          "file": "0037-songyuan-scanout-child-bounds.patch",
+          "sha256": "f068e6af581eb74cb685ad9e52abd70a2cf79694ecf16cff0b174de73576419b"
         }
       ]
     },
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "d7a222b544219859488c6e3b256e95e26f5ebb25",
+      "commit": "3f0001054b573334a188060c8030e1b624897093",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,
@@ -200,6 +204,10 @@
         {
           "file": "0009-songyuan-cryptex-launchservices-probe.patch",
           "sha256": "127cc2767a593d87c6dca4aaddef1fe5dd691e17a320cc5fc350bacdb9b51d3f"
+        },
+        {
+          "file": "0010-songyuan-mercury-registry-query.patch",
+          "sha256": "9f37defe380945be7bee14ecf6f872f089a14f2bd7cbd922280582ac6a9ea4b8"
         }
       ]
     },

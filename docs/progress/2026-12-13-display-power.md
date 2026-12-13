@@ -87,3 +87,11 @@ DPU 仍读到约 120 Hz 扫描，但本轮 tear 差值异常回绕，不能用�
 共享 launchd cache 的 AppExtensions/SystemLibraryTreeState 保持完整，但运行态 PosterBoard knownExtensions 为空；init_mount.inc 只有在 OS cryptex graft 首次完成且 `/private/var/db/.annibale-cryptex-grafted` 不存在时，才删除每个移动用户容器中的 LaunchServices `.csstore` 让 lsd 重建。新增 lsprobe 只读报告该 marker 及 InternalDaemon 缓存目录，下一轮用它区分“marker 过早保留/缓存未重建”和“ExtensionKit service 注册失败”。没有自动删除缓存或重启 lsd，避免破坏持久化 Data。
 
 NativeMetal/DPU：AdrenoMetal 的 bridge/scanout 契约已用于对照；本机已具备 GPU fence 等待和 IOSurface 4 KiB 页导出，仍未写 display SMMU/SSPP，未启用 zero-copy。当前设备命令在读取运行态目录时卡住，已停止继续查询，保留桌面运行状态。
+
+## 14. 校正注册假设并加入独立 Mercury 查询（2026-12-14）
+
+继续离线核对发现，com.apple.lsd.system 是原缓存中的任务，但受 LaunchServices/system_session_lsd feature flag 控制；目标原厂 LaunchServices flags plist 未提供该开关。不能从 helper 缺少该任务推断需要强制启用，也不能从注册为空直接认定 cryptex marker 错误。此前两项均保留为假设，没有删除数据库、改 feature flag 或额外启用 lsd。
+
+userland 3f00010 新增 lsprobe --wallpaper-registry，专门校验 Mercury 原生 bundle/executable/extension point，并调用 LSPlugInKitProxy 的 plugInKitProxyForIdentifier: 查询实际注册对象。该 selector 已从目标 23G90 CoreServices 字符串确认；调用前校验运行态方法签名，用 NSInvocation 避免未经确认的 ABI。单独命令不输出全应用列表，可区分磁盘存在与注册缺失，并保留查询开始、缺失 API、异常和代理结果。该命令只读，尚未真机运行，不能宣称注册修复。
+
+kernel 5defc64 修正子表面的扫描页导出边界，额外要求导出尺寸不超过 backingLength；父描述符更大也不允许导出相邻区间。实际生产函数测试覆盖该拒绝路径。新载荷 local/images/payload-songyuan-mercury-registry.bin 已构建并离线校验，NativeMetal 前端与 DPU 写入仍未接通。本轮未访问设备，沿用上轮命令无应答后的停止边界。
