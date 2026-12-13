@@ -67,3 +67,11 @@ kernel 438bfd0 增加 kern.annibale.smc_protocol 只读统计，计数总调用�
 继续离线实现，userland 3b050a2 在原生扩展发现后报告 supportedRoles 与每个角色的 posterConfigurationsForRole:error:，限制最多八个角色；只读区分“没有扩展”和“扩展已注册但没有海报”，不创建替代背景或覆盖用户设置。工作线程恢复候选仍未取得新一轮真机证据，壁纸未解决。
 
 kernel 7ba00e1 实现已持有 IOSurface 的真实 4 KiB 物理页导出，供下一阶段显示 SMMU 导入，详见 Native Scanout 计划。内核和用户态已编译，载荷 local/images/payload-songyuan-native-pages.bin 离线校验通过。没有访问设备、重启或修改 Data；上轮 USB 查询无应答后的恢复边界继续有效。NativeMetal 替换、DPU 零拷贝与实际 120 fps 均保持未完成状态。
+
+## 11. 最新候选实机：扩展发现仍为空，SMC 原假设被否定（2026-12-14）
+
+设备 Android 在线后，从全新 RAM loader 启动 native-pages 候选成功，截图确认桌面正常但壁纸仍黑。壁纸工作线程执行、三轮 updateExtensionsAndNotifyWhenComplete 回调完成，attempt 0..3 的 knownExtensions 始终为 0；因此问题已收敛到原生扩展注册/提供者发现，尚不能通过重试消除。共享存储版本 61、Extensions 子目录六项、数据库 49152 字节仍可读取，磁盘目录存在不代表运行态扩展已注册。lsprobe 的 poster_service 查询为 absent/1102，仅代表其自身 bootstrap 查询结果，不等同 PosterBoard 进程不存在。
+
+关键反证：两次 kern.annibale.smc_protocol 的 calls、malformed、index_end、missing 均为 0，而 PerfPowerServices 在约三秒内累计 CPU 增长约 3.42 秒。先前“错误枚举终止状态导致当前高 CPU”的因果判断被实机否定：libSMC 热路径并没有到达这个 AppleSMCUserClient。下一步检查服务匹配、打开连接与用户客户端创建失败，不能继续把 0xb8 返回值修正写成已解决发热。已有首版候选保留为失败实验记录。
+
+DPU 仍读到约 120 Hz 扫描，但本轮 tear 差值异常回绕，不能用该值推算刷新率或将其作故障结论；后续探针应核实该寄存器语义。零拷贝仍关闭。APFS 1749 次提交、46764 次完成、0 失败/慢速排空，无待映射/在途 I/O。设备保留 running，未 stop 或重启，原始记录位于 local/rounds/songyuan-native-pages。
