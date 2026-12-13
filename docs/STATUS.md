@@ -187,3 +187,7 @@ Keychains 权限修复后，同轮日志确认 SpringBoard 完成启动、成为
 ## 37. 本机 DPU v13 拓扑与面板扫描已读取（2026-12-13）
 
 native-scanout-probe 从全新 RAM loader 实机启动、截图确认桌面。读取 CTL0→INTF1、VIG0+VIG1、显示 SMMU bank2；100009 微秒内 INTF 增加 12 帧，表明面板扫描约 120 Hz，但实际新画面帧率仍未达标。零拷贝未启用，壁纸/空闲高 CPU 仍待修复。本轮 APFS 1673 次提交、0 失败/慢速排空。设备保留运行，详见 [首次实机结果](plan/NATIVE-SCANOUT.md#7-首次实机拓扑读取)。
+
+## 38. 剩余白屏/空闲负载诊断候选（2026-12-13）
+
+已提交壁纸原生恢复工作线程及 SMC 实际协议计数，内核构建、34 项测试和载荷校验通过；尚未真机运行，壁纸与高 CPU 仍未解决。切换前首次 loader 状态查询超时，没有发送 stop、stage 或 reset，请求用户手动返回 Android。DPU 零拷贝及 NativeMetal 替换继续作为未完成项。详见 [后续候选记录](progress/2026-12-13-display-power.md#9-壁纸工作线程与-smc-协议观测候选)。

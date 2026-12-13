@@ -53,3 +53,11 @@ SMC 首版修正未消除 PerfPowerServices 热循环：五秒进程采样其累
 PosterBoard 扩展刷新回调已完成，但 knownExtensions 首次为 0；lsprobe 确认共享存储版本 61、Extensions 目录 6 项、数据库 49152 字节。存储子目录存在不等于提供者已完成注册，壁纸仍待进一步定位。当前 APFS 2179 次提交、67124 次数据完成，0 失败/慢速排空、无待映射/在途 I/O；不据此扩大为全部压力场景已修复。
 
 用户建议参考 UniXNU Metal GPU 驱动。下一阶段优先核对 NativeMetal 后端契约、BO/IOSurface 生命周期、命令提交/完成和 GPU→DPU 栅栏，保留已能进入系统的基线作对照。当前 AIR/Mesa 为 GPU 执行的着色器转换路径，不等同 CPU 软件渲染；NativeMetal 也需要把 Apple 着色器适配到目标 GPU，不能仅按“原生/转译”名字预判性能。迁移以实际提交等待、编译耗时、逐帧结果和显示拷贝读数决定，不整体照搬 A740 驱动。
+
+## 9. 壁纸工作线程与 SMC 协议观测候选
+
+继续读取现运行内核，result 为 running 0 0。壁纸恢复仍只有启用日志，没有进入后续查询的诊断，因此不能将缺失输出当作成功刷新或已证实死锁。userland c571c1f 将显式恢复候选的有界定时任务移至全局工作队列，增加进入原生存储查询前的日志；继续使用原生方法自己的同步，不引入私有 ivar 偏移，也不生成替代壁纸。该修改待真机验收。
+
+kernel 438bfd0 增加 kern.annibale.smc_protocol 只读统计，计数总调用、拒绝参数、索引终止响应、缺失键、最后 selector/command 与输入输出大小，避免每次请求刷屏。其目的是核对上轮 SMC 修正为何未消除 Powerlog 热循环，不把新增计数误报为功耗修复。34 项主机测试、内核编译、helper 与载荷离线校验通过。
+
+候选 local/images/payload-songyuan-poster-worker.bin 已打包。准备切换时首次 getvar result 查询 20 秒超时，stop_sent=false、staged=false，未发 reset，按约定停止设备命令并请求用户手动恢复 Android。原始记录位于 local/rounds/songyuan-poster-worker。DPU 零拷贝和 NativeMetal 前端迁移仍未完成，不将这次诊断候选当作图形性能改善。

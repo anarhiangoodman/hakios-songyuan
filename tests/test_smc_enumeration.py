@@ -5,7 +5,7 @@ class SMC(unittest.TestCase):
  def test_empty_table_stops_enumeration_and_retains_missing_key_status(self):
   source=(ROOT/'hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleSMC.cpp').read_text()
   start=source.index('static uint8_t\nann_smc_empty_status')
-  end=source.index('\nclass AppleSMCUserClient',start)
+  end=source.index('\n/* Live protocol counters',start)
   code='''#include <stdint.h>
 #include <assert.h>
 #define ANN_SMC_INDEX_END 0xb8
