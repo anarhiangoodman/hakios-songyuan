@@ -55,9 +55,36 @@ int main(){
  assert(syDpuRead(0xffffffff)==0 && syDisplayRead(3)==0);
  syDpuProbed=false;mdss[0]=0xb0000000;maps=0;
  songyuanDpuProbe(0xfc800000,4800,2608);assert(maps==1);
+ syDpuProbed=false;gSongyuanDPUProbe=0;mdss[0]=0xd0000000;maps=0;
+ songyuanDpuProbe(0xfc800000,4800,2608,true);assert(maps==2);
  return 0;}
 '''
   with tempfile.TemporaryDirectory() as d:
    q=pathlib.Path(d);(q/'test.cpp').write_text(harness)
    subprocess.run(['clang++','-std=c++14','-fsanitize=address,undefined',str(q/'test.cpp'),'-o',str(q/'test')],check=True)
+   subprocess.run([str(q/'test')],check=True)
+
+ def test_scanout_geometry_bounds(self):
+  header=ROOT/'hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniSongyuanScanoutGeometry.h'
+  harness='''#include <assert.h>
+#include "MiniSongyuanScanoutGeometry.h"
+int main(){
+ SongyuanScanoutRect r[2]; uint32_t py=0;
+ assert(songyuanScanoutGeometry(1125,2436,4512,1200,2608,r,py));
+ assert(r[0].x==0 && r[0].width==562 && r[1].x==562 && r[1].width==563);
+ assert(r[0].phaseX==(uint32_t)((562ULL<<21)/600) && r[1].phaseX==(uint32_t)((563ULL<<21)/600));
+ assert(py==(uint32_t)((2436ULL<<21)/2608));
+ assert(songyuanScanoutGeometry(1200,2608,4800,1200,2608,r,py));
+ assert(r[0].width==600 && r[1].width==600 && r[0].phaseX==(1u<<21) && py==(1u<<21));
+ assert(!songyuanScanoutGeometry(1125,2436,4500,1200,2608,r,py));
+ assert(!songyuanScanoutGeometry(1125,2436,4496,1200,2608,r,py));
+ assert(!songyuanScanoutGeometry(1125,2436,0x10000,1200,2608,r,py));
+ assert(!songyuanScanoutGeometry(1125,2436,4512,1201,2608,r,py));
+ assert(!songyuanScanoutGeometry(1,2436,16,1200,2608,r,py));
+ assert(!songyuanScanoutGeometry(4097,2436,16400,1200,2608,r,py));
+ return 0;}
+'''
+  with tempfile.TemporaryDirectory() as d:
+   q=pathlib.Path(d);(q/'test.cpp').write_text(harness)
+   subprocess.run(['clang++','-std=c++14','-fsanitize=address,undefined','-I',str(header.parent),str(q/'test.cpp'),'-o',str(q/'test')],check=True)
    subprocess.run([str(q/'test')],check=True)
