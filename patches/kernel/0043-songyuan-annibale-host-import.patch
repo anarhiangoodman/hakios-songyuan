@@ -1,0 +1,41 @@
+From 0ee1bcc5b62faa1729927ec40a6b36c3516e1994 Mon Sep 17 00:00:00 2001
+From: anarhiangoodman <founv@foxmail.com>
+Date: Mon, 14 Dec 2026 06:06:31 +0800
+Subject: [PATCH] songyuan: allow non-coherent host-memory BO import in
+ AnnibaleGPU
+
+---
+ xnu/files/iokit/Kernel/AnnibaleGPUMemory.inc | 3 ---
+ xnu/files/iokit/Kernel/AnnibaleGPUSubmit.inc | 2 +-
+ 2 files changed, 1 insertion(+), 4 deletions(-)
+
+diff --git a/xnu/files/iokit/Kernel/AnnibaleGPUMemory.inc b/xnu/files/iokit/Kernel/AnnibaleGPUMemory.inc
+index ef9f97d..a937103 100644
+--- a/xnu/files/iokit/Kernel/AnnibaleGPUMemory.inc
++++ b/xnu/files/iokit/Kernel/AnnibaleGPUMemory.inc
+@@ -1020,9 +1020,6 @@ AnnibaleGPUUserClient::memoryBuffer(struct annibale_memory * request, struct gpu
+ 	uint32_t flags = 0;
+ 	IOReturn ret;
+ 
+-	if (!gGPUCoherent) {
+-		return kIOReturnUnsupported;
+-	}
+ 	if (request->size == 0 || request->size > GPU_BUFFER_MAX || ((request->address | request->size) & 4095) != 0) {
+ 		return kIOReturnBadArgument;
+ 	}
+diff --git a/xnu/files/iokit/Kernel/AnnibaleGPUSubmit.inc b/xnu/files/iokit/Kernel/AnnibaleGPUSubmit.inc
+index 2cbf22b..b6d036b 100644
+--- a/xnu/files/iokit/Kernel/AnnibaleGPUSubmit.inc
++++ b/xnu/files/iokit/Kernel/AnnibaleGPUSubmit.inc
+@@ -253,7 +253,7 @@ AnnibaleGPUUserClient::submit(struct msm_gem_submit * request, struct gpu_io_sta
+ 			b->seed = seed;
+ 			b->pushed = began;
+ 			annibale_gpu_to_memory(b->surface->kpixels, b->size);
+-		} else if (b->seen && gGPUCached) {
++		} else if ((b->seen && gGPUCached) || OSDynamicCast(IOBufferMemoryDescriptor, b->memory) == NULL) {
+ 			gpuPagesToMemory(b->memory, b->size, false);
+ 		} else {
+ 			continue;
+-- 
+2.50.1 (Apple Git-155)
+
