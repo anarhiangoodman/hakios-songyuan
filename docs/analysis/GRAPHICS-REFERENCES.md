@@ -26,3 +26,13 @@ pudding 与 data-a-live 源码均定义 MDSS 物理基址 0x09800000、映射长
 该候选只修正扩展初始化缺口，不承诺它已经补齐空角色的首次海报创建；后续依据日志决定是否需要在原生配置 API 上继续修正。没有合入临时时钟标签、渐变背景、iOS16 GL 兼容层或另一套 NativeMetal ABI。
 
 载荷 local/images/payload-songyuan-poster120-smc.bin 与 helper 已完成构建和离线校验，31 项主机测试通过；尚未真机运行。当前设备上轮返回 returned-held，必须等用户手动回到 Android 后再测试，不能继续访问或覆盖资源仍被占用的 loader。
+
+## 4. iDroid PR 对照（2026-12-14）
+
+[#1048](https://github.com/tiann/iDroid/pull/1048) 在 iDroid 修复壁纸图库一直加载的问题。图库的壁纸建议依赖 duetexpertd，后者初始化资源库时又依赖 mobileassetd。本机辅助卷里同样缺少这两个任务，23G90 原厂缓存和系统卷均有匹配定义和程序。已移植按需启动方案到 RAM 辅助卷，保留原厂 MachServices，移除主动启动条件。图库和默认壁纸需要分别实测。
+
+[#1375](https://github.com/tiann/iDroid/pull/1375) 涉及 StandBy 时钟扩展的反复崩溃、纹理大小查询和 framebuffer fetch。本机证据是 Mercury 已注册但未启动，暂不适用 StandBy 数据迁移。保留该 PR 作为绘制正确性和命令开销的参考。
+
+[#1451](https://github.com/tiann/iDroid/pull/1451) 将 iDroid 的 Android GPU host 完成消息合批，减少多个线程争抢同一把锁。本机直接运行 XNU 与 A840v2，适合借鉴区分 GPU 实际完成和完成通知延迟的测量方式。其宿主进程实现没有对应的直接移植点。
+
+[#1480](https://github.com/tiann/iDroid/pull/1480) 按 Vulkan 能力选用有光栅顺序保证的附件读取路径。[#1374](https://github.com/tiann/iDroid/pull/1374) 优化 Vulkan 管线缓存及屏障。[#1502](https://github.com/tiann/iDroid/pull/1502) 支持采样 PVRTC1，针对另一种游戏纹理错误。这些 PR 可供后续适配 metal2vulkan 或排查对应渲染问题，不涉及 SM8850 的 DPU 扫描输出。

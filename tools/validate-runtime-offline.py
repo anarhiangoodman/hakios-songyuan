@@ -63,6 +63,21 @@ def validate(userland,stage0,payload=None):
         if len(matches)!=1 or matches[0][1:].count('MercuryPosterExtension')!=1:
             raise ValueError('missing MercuryPosterExtension Metal registration')
         report['poster_metal']=True
+    if wallpaper_services := manifest.get('wallpaper_services'):
+        expected_services = {'com.apple.duetexpertd': 'com.apple.duet.expertcenter',
+                             'com.apple.mobileassetd': 'com.apple.mobileassetd.v2'}
+        if wallpaper_services != expected_services:
+            raise ValueError('wallpaper services must be restored as a pair')
+        for label, service in expected_services.items():
+            job = plistlib.loads(read('/LaunchDaemons/'+label+'.plist'))
+            matches = [entry for entry in cache.values() if entry.get('Label') == label]
+            program = '/usr/libexec/' + label.removeprefix('com.apple.')
+            if (matches != [job] or job.get('ProgramArguments') != [program]
+                    or job.get('Program', program) != program or job.get('Disabled')
+                    or job.get('MachServices', {}).get(service) is not True
+                    or any(key in job for key in ('RunAtLoad', 'KeepAlive', 'LaunchEvents'))):
+                raise ValueError('invalid on-demand wallpaper job: '+label)
+        report['wallpaper_services'] = sorted(expected_services)
     skeleton=read('/etc/var.skel')
     if not skeleton or len(skeleton)>=131072:raise ValueError('invalid RAM Data skeleton size')
     for path in ['/var/keybags/persona.kb','/var/mobile/Library/Preferences/com.apple.coreanimation.plist']:

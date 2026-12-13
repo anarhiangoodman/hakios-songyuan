@@ -96,3 +96,7 @@ python3 tools/cycle-runtime.py --image local/images/runtime-data.img --payload l
 从已启用 AnnibaleMetal 的辅助卷构建。先在固定用户态源码中编译 `lsprobe`、`anntouch`、`libannibale-sb26.dylib` 和 `libannibale-sbmetal-experiment.dylib`。使用 `tools/add-display-diagnostics.py --poster-library --poster-metal` 生成新辅助卷，启用 MercuryPosterExtension 的 Metal 注册。用 `tools/validate-runtime-offline.py` 检查镜像内 dylib、注入配置和载荷参数。
 
 为同一辅助卷构建两份 `--display-hz 120 --frame-pacing-immediate` 载荷。基线使用默认 222 MHz，另一份用 `--gpu-perf 10` 取 578 MHz。两份均使用 `--gmu-stage 14`。固定档位用于短时对照。用相同滑动动作比较实测提交及展示计数、GPU 等待和呈现耗时。验收记录见 [当前进度](STATUS.md)。
+
+## 8. 壁纸图库服务候选
+
+构建第 7 节的辅助卷时加入 `--wallpaper-cache <同版原厂 launchd.plist> --wallpaper-os <23G90 OS.apfs>`。打包器核验原厂缓存及两项服务程序，从同版缓存恢复 duetexpertd 和 mobileassetd 的按需启动定义。离线校验检查两项任务同时存在、匹配各自的 MachServices、镜像中的 plist 与启动缓存一致。上机分别验证设置中的「添加新墙纸」和实际主屏壁纸。
