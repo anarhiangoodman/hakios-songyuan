@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "0ee1bcc5b62faa1729927ec40a6b36c3516e1994",
+      "commit": "2a3cd69650d7da47bbc9f90af8a8c6a91138b92f",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -182,6 +182,10 @@
         {
           "file": "0043-songyuan-annibale-host-import.patch",
           "sha256": "72a4eb54681930b1eae0436ce63d2565d741cbb612fa1fd96b9ccf2ad5a12c11"
+        },
+        {
+          "file": "0044-songyuan-scanout-stride-oas36.patch",
+          "sha256": "a876f406663e5e3ebfc1184d45fd23540606c42b5e4862f77b3d28f278e125d9"
         }
       ]
     },
