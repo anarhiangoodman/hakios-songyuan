@@ -54,6 +54,15 @@ def validate(userland,stage0,payload=None):
     for name,digest in manifest.get('display_diagnostics',{}).items():
         if hashlib.sha256(read('/'+name)).hexdigest()!=digest:raise ValueError('diagnostic hash mismatch')
     if b'/annibale/lib/libannibale-sb26.dylib' not in read('/etc/inject.conf'):raise ValueError('missing inject configuration')
+    if poster_metal:=manifest.get('poster_metal'):
+        library=poster_metal['path']
+        if hashlib.sha256(read('/'+library)).hexdigest()!=poster_metal['sha256']:
+            raise ValueError('wallpaper Metal registration library differs from manifest')
+        lines=[line.split() for line in read('/etc/inject.conf').decode().splitlines()]
+        matches=[line for line in lines if line[:1]==['/annibale/'+library]]
+        if len(matches)!=1 or matches[0][1:].count('MercuryPosterExtension')!=1:
+            raise ValueError('missing MercuryPosterExtension Metal registration')
+        report['poster_metal']=True
     skeleton=read('/etc/var.skel')
     if not skeleton or len(skeleton)>=131072:raise ValueError('invalid RAM Data skeleton size')
     for path in ['/var/keybags/persona.kb','/var/mobile/Library/Preferences/com.apple.coreanimation.plist']:
@@ -95,6 +104,15 @@ def validate(userland,stage0,payload=None):
         if 'display_hz' in meta:
             hz=meta['display_hz']
             if hz not in (60,120) or [t for t in cmd if t.startswith(('fb_hz=','fb_ca_hz='))]!=[f'fb_hz={hz}',f'fb_ca_hz={hz}']:raise ValueError('display pacing differs from manifest')
+        beat=[token for token in cmd if token.startswith('fb_beat=')]
+        if beat!=(['fb_beat=0'] if meta.get('frame_pacing_immediate') else []):
+            raise ValueError('immediate frame pacing differs from manifest')
+        perf=meta.get('gpu_perf')
+        votes=[token for token in cmd if token.startswith('gpu_perf=')]
+        if perf is None:
+            if votes:raise ValueError('unexpected fixed GPU OPP')
+        elif perf not in (3,5,10) or 'adreno=14' not in cmd or votes!=[f'gpu_perf={perf}']:
+            raise ValueError('fixed GPU OPP differs from manifest')
         cpus=meta.get('cpus',1)
         if cpus not in (1,8) or [t for t in cmd if t.startswith('cpus=')]!=[f'cpus={cpus}']:raise ValueError('CPU arguments differ from declared count')
         required=['bootcpu=7',f'cpus={cpus}','ufs=2','ufs_native=0','root_apfs=ufs_root_os']

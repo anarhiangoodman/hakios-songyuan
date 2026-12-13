@@ -40,4 +40,36 @@ int main(void){
             (d/'test.c').write_text(prefix+body+suffix)
             subprocess.run(['cc','-DSONGYUAN_STAGE1','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(d/'test.c'),'-o',str(d/'test')],check=True)
             subprocess.run([str(d/'test')],check=True)
+    def test_runtime_inbox_gate(self):
+        source=(ROOT/'hackios-xnu-kernel/xnuloader/loader_06_usb_entry.inc').read_text()
+        a=source.index('#ifdef SONGYUAN_PORT',source.index('fb_command(char *cmd)'))
+        b=source.index('#endif',a)+len('#endif')
+        harness=r'''#include <stdint.h>
+#include <string.h>
+#include <assert.h>
+static int live,firmware_fault,dispatched;
+static char reply[8];
+static int str_eq(const char*a,const char*b){return !strcmp(a,b);}
+static int starts_with(const char*a,const char*b){return !strncmp(a,b,strlen(b));}
+static void fb_reply(const char*a,const char*b){(void)b;strcpy(reply,a);}
+static void psci_reset_attempt(void){}
+static void gate(char *cmd){
+'''+source[a:b]+r'''
+ dispatched++;
+}
+int main(void){
+ for(live=0;live<2;live++)for(firmware_fault=0;firmware_fault<2;firmware_fault++){
+  dispatched=0;gate("oem push");assert(dispatched==(live && !firmware_fault));
+  const char *denied[]={"oem push extra","oem pushx","flash:boot","erase:userdata","set_active:a","oem recovery"};
+  for(unsigned i=0;i<sizeof(denied)/sizeof(*denied);i++){
+   dispatched=0;gate((char*)denied[i]);assert(!dispatched && !strcmp(reply,"FAIL"));
+  }
+ }
+ return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as temp:
+            d=pathlib.Path(temp);(d/'test.c').write_text(harness)
+            subprocess.run(['cc','-DSONGYUAN_PORT','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',d/'test.c','-o',d/'test'],check=True)
+            subprocess.run([d/'test'],check=True)
 if __name__=='__main__':unittest.main()

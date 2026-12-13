@@ -101,3 +101,13 @@ kernel 5defc64 修正子表面的扫描页导出边界，额外要求导出尺�
 用户确认已回 Android 后，从全新 RAM loader 启动 mercury-registry 候选，annsh 和日志可用，result 为 running 0 0。独立查询确认 Mercury 的 Info.plist、可执行文件、bundle ID com.apple.MercuryPoster 和扩展点 com.apple.posterkit.provider 存在；随后报告 proxy_api=unavailable-or-signature-mismatch，退出 1。该结果不表示代理不存在：仅有 selector 字符串不足以确认公开类方法及签名，后续必须输出实际 class/selector/signature 再决定调用，不能据此宣布注册缺失。
 
 本轮 APFS 复发：1328 次提交时累计 136 failed、136 slow drains，最长数据等待 30001 ms，日志多次出现未发送映射与零在途写入/no I/O progress；采样结束 pending maps/I/O 为 0、data error=0，不抹去已失败提交。此前若干正常运行轮次的零失败不能扩大为彻底修复。暂不删除缓存、重建注册或更换图形后端，以免把存储阻塞当成单一壁纸故障。设备保留运行，没有 stop/reset、格式化或重写 Data。证据位于 local/rounds/songyuan-mercury-registry。
+
+## 16. 壁纸发现与实际帧率（2026-12-14）
+
+已比较 K90 工作区 8ea9488、内核 1f184a6d 和用户态 bd79f16。内核 1f184a6d 修正新增 ESP 补丁在清单中的路径。此批内核和用户态差异主要涉及蜂窝、QTEE、发布打包及 K90 的载荷地址。G37、G38 仍是上游跟踪项。本机维持已知构建基线，仅复用与本轮显示相关的 Mercury Metal 注册和立即呈现方案。[K90 v0.3.0 发布记录](https://github.com/iola1999/hackios-redmi-k90-annibale/blob/8ea948825a58239b7565528f780cff44a99c214b/docs/progress/2026-12-13-release-v0.3.0.md)
+
+前版尝试的 LSPlugInKitProxy 类方法在真机不存在。改用经 ABI 校验的 LSApplicationWorkspace 插件查询后，真机返回 1 条 com.apple.MercuryPoster 记录。新 RAM 辅助卷通过离线校验，真机 init 已加载 Mercury 专用 Metal 注册配置。PosterBoard 列表仍为空，进程列表尚无壁纸扩展，主屏截图黑底。后续需定位 PosterBoard 与 ExtensionKit 之间的发现和启动失败。原生壁纸端到端尚未验收。[K90 Mercury 渲染记录](https://github.com/iola1999/hackios-redmi-k90-annibale/blob/8ea948825a58239b7565528f780cff44a99c214b/docs/analysis/2026-10-31-mercury-wallpaper.md)
+
+本轮 GPU 工作在 222 MHz 档位。候选 `fb_beat=0` 后，取样窗口的软件节拍等待为零。滑动附近日志的 5.028 秒窗口呈现 193 帧，平均 GPU 等待 5.6 ms、呈现处理 1.1 ms。该窗口包含非连续滑动和过渡，不能作为 120 fps 验收。由本机原厂设备树核对 578 MHz、RPMh 档 0x80 和总线档 3，已生成只改变 GPU OPP 的对照 RAM 载荷。持续调频、终端帧率、DPU 零拷贝和 NativeMetal 替换仍待验收。[K90 提交时序对照](https://github.com/iola1999/hackios-redmi-k90-annibale/blob/8ea948825a58239b7565528f780cff44a99c214b/docs/analysis/2026-11-02-120hz-after-gpu-clock.md)
+
+最新载荷通过 36 项主机测试和镜像离线校验，实机 RAM 启动进入桌面。快照时 Data 累计 1319 次提交且无失败、慢速排空或待完成写入。该快照仅证明本轮未复现此前故障。运行态 USB inbox 已用八次合成滑动验证。停止后 loader 返回 returned-held，设备 14 的 GPU 资源仍被保留。尚未发送第二个载荷，需从 Android 重新启动对照版。

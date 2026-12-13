@@ -34,3 +34,5 @@
 0035-songyuan-smc-protocol-diagnostics.patch
 0036-songyuan-scanout-page-export.patch
 0037-songyuan-scanout-child-bounds.patch
+0038-songyuan-apfs-drain-owner.patch
+0039-songyuan-runtime-inbox-gate.patch

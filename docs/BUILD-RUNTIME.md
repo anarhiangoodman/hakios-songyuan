@@ -90,3 +90,9 @@ python3 tools/cycle-runtime.py --image local/images/runtime-data.img --payload l
 ```
 
 上述仅为候选复现流程；桌面、多轮持久化和异常断电一致性的实际状态以 STATUS 为准。
+
+## 7. 壁纸 Metal 与实际出帧对照
+
+从已启用 AnnibaleMetal 的辅助卷构建。先在固定用户态源码中编译 `lsprobe`、`anntouch`、`libannibale-sb26.dylib` 和 `libannibale-sbmetal-experiment.dylib`。使用 `tools/add-display-diagnostics.py --poster-library --poster-metal` 生成新辅助卷，启用 MercuryPosterExtension 的 Metal 注册。用 `tools/validate-runtime-offline.py` 检查镜像内 dylib、注入配置和载荷参数。
+
+为同一辅助卷构建两份 `--display-hz 120 --frame-pacing-immediate` 载荷。基线使用默认 222 MHz，另一份用 `--gpu-perf 10` 取 578 MHz。两份均使用 `--gmu-stage 14`。固定档位用于短时对照。用相同滑动动作比较实测提交及展示计数、GPU 等待和呈现耗时。验收记录见 [当前进度](STATUS.md)。

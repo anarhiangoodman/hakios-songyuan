@@ -215,3 +215,7 @@ native-scanout-probe 从全新 RAM loader 实机启动、截图确认桌面。�
 ## 44. 注册查询未通过 ABI 检查，APFS 再次复发（2026-12-14）
 
 最新候选 RAM 启动成功，Mercury bundle/可执行文件/扩展点存在，但代理 API 或签名检查未通过，不能判断已注册与否。本轮 APFS 1328 次提交累计 136 次失败/慢速排空、最长等待 30 秒，需重新定位存储阻塞，不能延用前轮零失败作完整修复结论。未重建缓存或写图形硬件，设备保持运行。详见 [首次独立查询结果](progress/2026-12-13-display-power.md#15-mercury-独立查询首次实机与-apfs-复发2026-12-14)。
+
+## 45. Mercury 已注册，扩展启动仍阻塞（2026-12-14）
+
+已修正壁纸查询，并补齐 MercuryPosterExtension 的 Metal 注册库。真机 Workspace 返回 1 条 Mercury 记录，PosterBoard 原生列表仍为空，桌面截图显示黑底，进程列表未见 Mercury。以 120 Hz 软件节拍启动并移除提交后的额外等待后，滑动附近 5.028 秒日志窗口仅呈现 193 帧，平均 GPU 等待 5.6 ms。缓存、扫描输出和提交速率仍需分别验收。578 MHz 对照载荷通过离线校验，当前 loader 以 GPU 设备 14 返回 held，尚未上机。[本轮记录](progress/2026-12-13-display-power.md#16-壁纸发现与实际帧率2026-12-14)
