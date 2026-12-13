@@ -1,0 +1,31 @@
+From d7a222b544219859488c6e3b256e95e26f5ebb25 Mon Sep 17 00:00:00 2001
+From: anarhiangoodman <founv@foxmail.com>
+Date: Mon, 14 Dec 2026 02:58:55 +0800
+Subject: [PATCH] Report cryptex LaunchServices rebuild marker in wallpaper
+ diagnostics
+
+---
+ userland/src/apps/lsprobe.m | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/userland/src/apps/lsprobe.m b/userland/src/apps/lsprobe.m
+index bd2cf9e..388a1a7 100644
+--- a/userland/src/apps/lsprobe.m
++++ b/userland/src/apps/lsprobe.m
+@@ -293,6 +293,13 @@ extern kern_return_t bootstrap_look_up2(mach_port_t bp, const char *service_name
+ static void
+ probe_files(unsigned long seconds)
+ {
++	/* Cryptex graft marker controls the one-time LaunchServices rebuild. Read it
++	 * without touching the persistent Data volume: a stale marker can explain
++	 * AppExtensions in launchd cache but no runtime knownExtensions. */
++	say("lsprobe t=%lu cryptex_grafted_marker=%d launchservices_cache=%ld", seconds,
++	    exists("/private/var/db/.annibale-cryptex-grafted"),
++	    count_entries("/private/var/mobile/Containers/Data/InternalDaemon"));
++
+ 	say("lsprobe t=%lu files_applications=%ld files_staged=%ld mobileinstallation_dir=%ld "
+ 	    "iconstate=%d icondomain=%d posterboard_dir=%ld posterboard_db=%d pluginkit_dir=%ld "
+ 	    "containers_system=%ld",
+-- 
+2.50.1 (Apple Git-155)
+

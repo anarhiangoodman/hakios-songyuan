@@ -203,3 +203,7 @@ native-scanout-probe 从全新 RAM loader 实机启动、截图确认桌面。�
 ## 41. 壁纸缺口收敛到运行态 ExtensionKit 注册（2026-12-14）
 
 最新实机确认原生壁纸扩展刷新回调执行四次但 knownExtensions 仍为 0；共享 launchd cache 保留 AppExtensions、SystemLibraryTreeState、MercuryPosterExtension 与 extensionkitservice 条目。问题从缓存缺失收敛到运行态 ExtensionKit/PlugInKit 注册或服务启动，已停止盲目重试；一次 restart extensionkitse 命令未完成并已中止，未重启 lsd/PosterBoard。NativeMetal 和 DPU 零拷贝仍按计划推进。详见 [壁纸注册链实测](progress/2026-12-13-display-power.md#12-壁纸扩展注册链的最新实测2026-12-14)。
+
+## 42. LaunchServices 时序探针与 NativeMetal边界（2026-12-14）
+
+壁纸问题收敛到 cryptex graft 后 LaunchServices 缓存重建与 ExtensionKit 注册时序，新增只读 marker/cache 探针；没有删除 Data 缓存或重启服务。NativeMetal/DPU 仍只完成 fence 和物理页导出基础，未启用硬件零拷贝写入。当前运行态目录命令卡住，设备操作暂停。详见 [时序探针记录](progress/2026-12-13-display-power.md#13-launchservices-重建时序探针与当前边界2026-12-14)。

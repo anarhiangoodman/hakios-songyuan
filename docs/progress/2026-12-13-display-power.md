@@ -81,3 +81,9 @@ DPU 仍读到约 120 Hz 扫描，但本轮 tear 差值异常回绕，不能用�
 最新候选载荷进入桌面，截图仍无壁纸。PosterBoard 工作线程确实进入原生 store lookup，执行 attempt 0..3；每次 updateExtensionsAndNotifyWhenComplete 回调成功返回，但 knownExtensions 仍为 0。共享 launchd cache 中确实保留 AppExtensions 733 项和 SystemLibraryTreeState 3157 项，且缓存包含 MercuryPosterExtension.appex 的 bundle 信息（com.apple.MercuryPoster、PRSupportedRoles=PRPosterRoleLockScreen、EXExtensionPointIdentifier=com.apple.posterkit.provider）以及 extensionkitservice 条目。因此缺口已从“缓存丢失”收敛到运行态 ExtensionKit/PlugInKit 注册或服务启动，不再继续盲目重试。
 
 尝试重启 extensionkitse 的 annsh 命令未完成，已中止；没有继续重启 lsd、PosterBoard 或复位设备。当前设备仍运行，设备命令暂停。下一步应增加 ExtensionKit service 的 bootstrap/launch failure 诊断，核对 extensionkitservice 的 job 是否能执行其 OS cryptex 路径，再决定是否补一个严格匹配原缓存的 XPC 服务入口。不能把写入 AppExtensions plist 或手动伪造 knownExtensions 当作修复。
+
+## 13. LaunchServices 重建时序探针与当前边界（2026-12-14）
+
+共享 launchd cache 的 AppExtensions/SystemLibraryTreeState 保持完整，但运行态 PosterBoard knownExtensions 为空；init_mount.inc 只有在 OS cryptex graft 首次完成且 `/private/var/db/.annibale-cryptex-grafted` 不存在时，才删除每个移动用户容器中的 LaunchServices `.csstore` 让 lsd 重建。新增 lsprobe 只读报告该 marker 及 InternalDaemon 缓存目录，下一轮用它区分“marker 过早保留/缓存未重建”和“ExtensionKit service 注册失败”。没有自动删除缓存或重启 lsd，避免破坏持久化 Data。
+
+NativeMetal/DPU：AdrenoMetal 的 bridge/scanout 契约已用于对照；本机已具备 GPU fence 等待和 IOSurface 4 KiB 页导出，仍未写 display SMMU/SSPP，未启用 zero-copy。当前设备命令在读取运行态目录时卡住，已停止继续查询，保留桌面运行状态。
