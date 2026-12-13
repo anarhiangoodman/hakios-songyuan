@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "438bfd01babea25571001e8ad38219760d10d505",
+      "commit": "7ba00e1a88b49daf6a530dad908a3d8fe3151551",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -150,13 +150,17 @@
         {
           "file": "0035-songyuan-smc-protocol-diagnostics.patch",
           "sha256": "9ec2ac60ccf7789364b5d54a48b636d651e96082e6eafb99a56d87baf1a0e7ae"
+        },
+        {
+          "file": "0036-songyuan-scanout-page-export.patch",
+          "sha256": "96565c5a57d2f6e6fc9dd8931763a99dbb1f25eac02f34b40b29976c56495643"
         }
       ]
     },
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "c571c1fcb3b2ed127b784afd22d7b4326eaccbe3",
+      "commit": "3b050a2f8d68127fb1c3d270c741d9b0df67e2d4",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,
@@ -188,6 +192,10 @@
         {
           "file": "0007-songyuan-poster-worker-recovery.patch",
           "sha256": "93fdd23280164c77108b12be9f39362865c98bd78bf35bf94b2063db7335ea96"
+        },
+        {
+          "file": "0008-songyuan-native-poster-role-report.patch",
+          "sha256": "8716ffda74be30d470fa8a9ae4eb6de9508cac555b21553c8aa0f6edbd54355a"
         }
       ]
     },

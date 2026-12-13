@@ -61,3 +61,9 @@ PosterBoard 扩展刷新回调已完成，但 knownExtensions 首次为 0；lspr
 kernel 438bfd0 增加 kern.annibale.smc_protocol 只读统计，计数总调用、拒绝参数、索引终止响应、缺失键、最后 selector/command 与输入输出大小，避免每次请求刷屏。其目的是核对上轮 SMC 修正为何未消除 Powerlog 热循环，不把新增计数误报为功耗修复。34 项主机测试、内核编译、helper 与载荷离线校验通过。
 
 候选 local/images/payload-songyuan-poster-worker.bin 已打包。准备切换时首次 getvar result 查询 20 秒超时，stop_sent=false、staged=false，未发 reset，按约定停止设备命令并请求用户手动恢复 Android。原始记录位于 local/rounds/songyuan-poster-worker。DPU 零拷贝和 NativeMetal 前端迁移仍未完成，不将这次诊断候选当作图形性能改善。
+
+## 10. 原生壁纸角色观测与扫描页导出（2026-12-14）
+
+继续离线实现，userland 3b050a2 在原生扩展发现后报告 supportedRoles 与每个角色的 posterConfigurationsForRole:error:，限制最多八个角色；只读区分“没有扩展”和“扩展已注册但没有海报”，不创建替代背景或覆盖用户设置。工作线程恢复候选仍未取得新一轮真机证据，壁纸未解决。
+
+kernel 7ba00e1 实现已持有 IOSurface 的真实 4 KiB 物理页导出，供下一阶段显示 SMMU 导入，详见 Native Scanout 计划。内核和用户态已编译，载荷 local/images/payload-songyuan-native-pages.bin 离线校验通过。没有访问设备、重启或修改 Data；上轮 USB 查询无应答后的恢复边界继续有效。NativeMetal 替换、DPU 零拷贝与实际 120 fps 均保持未完成状态。

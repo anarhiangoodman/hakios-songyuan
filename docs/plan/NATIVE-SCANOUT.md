@@ -43,3 +43,11 @@ songyuan_scanout_fence=1 显式开启严格显示候选：等待超时或写入�
 INTF1 在 100009 微秒内增加 12 帧、tear 计数无变化，说明开机面板扫描约 120 Hz；该读数只是一段短窗口，不等于长期稳定扫描或新画面 120 fps。探针保持 scanout_enabled=0，没有硬件写入。两次合成滑动的主机采样混合等待/动画窗口 5.2 秒内帧计数增加 115，不能作精确跟手 FPS，但明确没有证明 120 fps；需后续逐帧栅栏及锁存关联测量。
 
 APFS 本轮采样 1673 次提交、33847 次完成、0 失败/慢速排空、无待映射及在途 I/O。PerfPowerServices 仍有显著 CPU 累计，壁纸仍为黑色。设备保持 running 0 0，未发送 stop/reboot 或加载第二个载荷。真机结果仅验收第一阶段只读拓扑路径及桌面仍可绘制，不宣告 NativeMetal 替换、DPU 零拷贝或性能改善。
+
+## 8. IOSurface 页导出与前端接入边界（2026-12-14）
+
+kernel 7ba00e1 新增 MiniIOSurfaceScanoutPages，供 NativeMetal/显示后端导入已持有 IOSurface 的物理页。按 backing、client、内建 memory 选择实际描述符及偏移，每 4 KiB 查询真实物理段，支持不连续内存；校验描述符范围、对齐、容量、40 位地址边界及每段至少一页。失败 count 保持 0，已写页项清零；不安装 SMMU 映射、不拷贝像素、不触发 DPU。持有 surface 的责任继续由调用方承担，且必须延续至扫描退役。
+
+主机测试执行实际导出函数，覆盖碎片页、backing 偏移、越界、短物理段、容量不足及非法地址。此接口尚未被硬件扫描输出调用，不能宣称零拷贝完成。当前全屏逻辑分辨率 1125×2436 与物理面板 1200×2608 不同，完整扫描输出还需要本机 v13 QSEED 缩放或按面板尺寸重新合成；仅重定向源地址会得到错误的几何形状。
+
+NativeMetal 前端仍未替换：当前固定 AdrenoMetal 依赖 NativeAdreno 用户客户端和 NativeMobileDisplay 的 NGP 完成协议。已有本机接口仅提供实际 fence 交接和页导出；后续需实现 ABI 适配、显示映射/退役与输出格式验证，再对原生 Metal smoke、共享表面、跨进程提交及 UI 逐帧输出验收。不能仅创建空插件或改 MetalPluginName 冒充已接通。
