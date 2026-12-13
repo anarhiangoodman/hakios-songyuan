@@ -95,3 +95,9 @@ NativeMetal/DPU：AdrenoMetal 的 bridge/scanout 契约已用于对照；本机�
 userland 3f00010 新增 lsprobe --wallpaper-registry，专门校验 Mercury 原生 bundle/executable/extension point，并调用 LSPlugInKitProxy 的 plugInKitProxyForIdentifier: 查询实际注册对象。该 selector 已从目标 23G90 CoreServices 字符串确认；调用前校验运行态方法签名，用 NSInvocation 避免未经确认的 ABI。单独命令不输出全应用列表，可区分磁盘存在与注册缺失，并保留查询开始、缺失 API、异常和代理结果。该命令只读，尚未真机运行，不能宣称注册修复。
 
 kernel 5defc64 修正子表面的扫描页导出边界，额外要求导出尺寸不超过 backingLength；父描述符更大也不允许导出相邻区间。实际生产函数测试覆盖该拒绝路径。新载荷 local/images/payload-songyuan-mercury-registry.bin 已构建并离线校验，NativeMetal 前端与 DPU 写入仍未接通。本轮未访问设备，沿用上轮命令无应答后的停止边界。
+
+## 15. Mercury 独立查询首次实机与 APFS 复发（2026-12-14）
+
+用户确认已回 Android 后，从全新 RAM loader 启动 mercury-registry 候选，annsh 和日志可用，result 为 running 0 0。独立查询确认 Mercury 的 Info.plist、可执行文件、bundle ID com.apple.MercuryPoster 和扩展点 com.apple.posterkit.provider 存在；随后报告 proxy_api=unavailable-or-signature-mismatch，退出 1。该结果不表示代理不存在：仅有 selector 字符串不足以确认公开类方法及签名，后续必须输出实际 class/selector/signature 再决定调用，不能据此宣布注册缺失。
+
+本轮 APFS 复发：1328 次提交时累计 136 failed、136 slow drains，最长数据等待 30001 ms，日志多次出现未发送映射与零在途写入/no I/O progress；采样结束 pending maps/I/O 为 0、data error=0，不抹去已失败提交。此前若干正常运行轮次的零失败不能扩大为彻底修复。暂不删除缓存、重建注册或更换图形后端，以免把存储阻塞当成单一壁纸故障。设备保留运行，没有 stop/reset、格式化或重写 Data。证据位于 local/rounds/songyuan-mercury-registry。

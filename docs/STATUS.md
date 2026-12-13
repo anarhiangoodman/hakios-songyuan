@@ -211,3 +211,7 @@ native-scanout-probe 从全新 RAM loader 实机启动、截图确认桌面。�
 ## 43. Mercury 独立注册查询与扫描子区间修正（2026-12-14）
 
 新增只读 lsprobe --wallpaper-registry，直接查询目标原生 LSPlugInKitProxy，区分磁盘 bundle 与实际注册；修正子 IOSurface 导出不得越过 backingLength。35 项测试、内核及用户态构建通过，新载荷离线校验通过，未上机。撤回将 lsd.system 缺失或 cryptex marker 直接视作根因的推断，二者尚未证明，不改 feature flag、不删除 Data 缓存。壁纸、流畅度和 NativeMetal 替换仍未解决。详见 [注册查询记录](progress/2026-12-13-display-power.md#14-校正注册假设并加入独立-mercury-查询2026-12-14)。
+
+## 44. 注册查询未通过 ABI 检查，APFS 再次复发（2026-12-14）
+
+最新候选 RAM 启动成功，Mercury bundle/可执行文件/扩展点存在，但代理 API 或签名检查未通过，不能判断已注册与否。本轮 APFS 1328 次提交累计 136 次失败/慢速排空、最长等待 30 秒，需重新定位存储阻塞，不能延用前轮零失败作完整修复结论。未重建缓存或写图形硬件，设备保持运行。详见 [首次独立查询结果](progress/2026-12-13-display-power.md#15-mercury-独立查询首次实机与-apfs-复发2026-12-14)。
