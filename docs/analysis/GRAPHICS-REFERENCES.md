@@ -36,3 +36,15 @@ pudding 与 data-a-live 源码均定义 MDSS 物理基址 0x09800000、映射长
 [#1451](https://github.com/tiann/iDroid/pull/1451) 将 iDroid 的 Android GPU host 完成消息合批，减少多个线程争抢同一把锁。本机直接运行 XNU 与 A840v2，适合借鉴区分 GPU 实际完成和完成通知延迟的测量方式。其宿主进程实现没有对应的直接移植点。
 
 [#1480](https://github.com/tiann/iDroid/pull/1480) 按 Vulkan 能力选用有光栅顺序保证的附件读取路径。[#1374](https://github.com/tiann/iDroid/pull/1374) 优化 Vulkan 管线缓存及屏障。[#1502](https://github.com/tiann/iDroid/pull/1502) 支持采样 PVRTC1，针对另一种游戏纹理错误。这些 PR 可供后续适配 metal2vulkan 或排查对应渲染问题，不涉及 SM8850 的 DPU 扫描输出。
+
+## 5. A840v2 图形栈对照（2026-12-14）
+
+| 环节 | 参考实现 | songyuan 本轮结果 |
+| --- | --- | --- |
+| GMU、GPU MMU、CP 提交 | pudding 的 Gen8 启动和固定寄存器流程 | 本机现有后端已含同源提交与内存管理代码，并通过本机 GMU 初始化及 A840v2 真机读回验证。当前接口使用一个序列化上下文和 GPU scratch fence。 |
+| 帧缓冲读取与浮点目标混合 | pudding 使用 A8XX 的 overlap-and-overwrite 模式 | 对 Mesa 26.2.5 的 Freedreno 应用同样的排序，并在混合状态变化时重发模式。新的 arm64e AIR 已打包、加载并通过 Metal 填充读回。 |
+| 完成通知与动态调频 | data-a-live 用 GPU 完成中断驱动等待，pudding 有独立 GMU 调频线程 | 本机仍轮询实际完成值。接入 IRQ 需要核对本机中断路由与唤醒语义。调频涉及 HFI 持锁及 loader 归还顺序，需先能安全停止所有 GMU 投票。 |
+| Metal 前端 | data-a-live 使用 NativeMetal、metal2vulkan 和 Turnip | 当前本机插件使用 AnnibaleGPU/AIR。完整迁移仍需适配 NativeAdreno 的 BO、上下文、提交和共享事件 ABI。 |
+| 显示输出 | data-a-live 用 GPU 完成栅栏后提交到 DPU | 本机验证了 REC 地址、格式、stride 和双 VIG 几何。DPU 仍扫描 ABL 缓冲，直接读 IOSurface 需要显示 SMMU 映射、缩放和扫描退役。 |
+
+Mesa 参考 [pudding 的 A840v2 提交](https://github.com/SiLeDeAnSha/hakios-xnu-kernel-pudding/commit/2030fa847674dce2367e4e04f366080a840de7f6)。完成通知和扫描输出参考 [data-a-live 固定版本](https://github.com/ShueiTsuki/data-a-live/tree/d2c7089b0a2e6da2b1e7e843337b503ec032b2c5)。

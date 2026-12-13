@@ -55,17 +55,26 @@ def add_wallpaper_service_jobs(helper, jobs):
         installed[cache_key] = job
     cache_path.write_bytes(plistlib.dumps(cache, fmt=plistlib.FMT_BINARY))
 
-def build(source,userland,out,poster_library=False,poster_metal=False, wallpaper_cache=None, wallpaper_os=None, metal_bundle=None):
+def build(source,userland,out,poster_library=False,poster_metal=False, wallpaper_cache=None, wallpaper_os=None, metal_bundle=None, metal_air=None):
  m=json.loads((source/'manifest.json').read_text())
  if out.exists() or m['persistent_data'] or m['root_rewritten']:raise ValueError('new RAM-only output required')
  if poster_metal and not m.get('metal'):raise ValueError('poster Metal requires a Metal helper')
- if metal_bundle:
-  bundle_path = 'lib/AnnibaleMetal.bundle/AnnibaleMetal'
-  if bundle_path not in m.get('metal', {}):
-   raise ValueError('replacement Metal bundle requires a verified Metal helper')
-  if subprocess.check_output(['lipo', '-archs', str(metal_bundle)], text=True).strip() != 'arm64e':
-   raise ValueError('requires an arm64e Metal bundle')
-  subprocess.run(['codesign', '--verify', str(metal_bundle)], check=True)
+ replacements = {
+     'lib/AnnibaleMetal.bundle/AnnibaleMetal': metal_bundle,
+     'lib/libannibaleair.dylib': metal_air,
+ }
+ replacements = {relative: binary for relative, binary in replacements.items() if binary}
+ for relative, binary in replacements.items():
+  expected = m.get('metal', {}).get(relative)
+  if not expected or digest(source/'helper'/relative) != expected:
+   raise ValueError('replacement requires a verified source binary: ' + relative)
+  if subprocess.check_output(['lipo', '-archs', str(binary)], text=True).strip() != 'arm64e':
+   raise ValueError('replacement requires arm64e: ' + relative)
+  subprocess.run(['codesign', '--verify', str(binary)], check=True)
+ if metal_air:
+  install_name = subprocess.check_output(['otool', '-D', str(metal_air)], text=True).splitlines()
+  if install_name[1:] != ['/annibale/lib/libannibaleair.dylib']:
+   raise ValueError('unexpected AIR install name')
  for name in ['boot.apfs','helper.apfs']:
   if digest(source/name)!=m['artifacts'][name]['sha256']:raise ValueError('source hash mismatch')
  if bool(wallpaper_cache) != bool(wallpaper_os):
@@ -116,10 +125,10 @@ def build(source,userland,out,poster_library=False,poster_metal=False, wallpaper
  if jobs:
   add_wallpaper_service_jobs(out/'helper', jobs)
   m['wallpaper_services'] = dict(WALLPAPER_SERVICES)
- if metal_bundle:
-  target = out/'helper'/bundle_path
-  shutil.copy2(metal_bundle, target)
-  m['metal'][bundle_path] = digest(target)
+ for relative, binary in replacements.items():
+  target = out/'helper'/relative
+  shutil.copy2(binary, target)
+  m['metal'][relative] = digest(target)
  # Diagnostics and synthetic gestures run only on explicit request.
  subprocess.run(['python3',str(userland/'tools/apfs/mkapfs.py'),'-z','--plain','fw','-o',str(out/'helper.apfs'),'Songyuan='+str(out/'helper')],check=True)
  image=out/'helper.apfs'
@@ -135,6 +144,7 @@ if __name__=='__main__':
  p.add_argument('--wallpaper-cache', type=Path, help='stock iOS 26.6.2 (23G90) launchd cache')
  p.add_argument('--wallpaper-os', type=Path, help='matching read-only APFS OS image containing the two daemons')
  p.add_argument('--metal-bundle', type=Path, help='replace the existing Metal bundle executable in the RAM helper')
+ p.add_argument('--metal-air', type=Path, help='replace the existing arm64e AIR dylib in the RAM helper')
  a=p.parse_args()
  build(a.source.resolve(), a.userland.resolve(), a.out.resolve(),
-       a.poster_library, a.poster_metal, a.wallpaper_cache, a.wallpaper_os, a.metal_bundle)
+       a.poster_library, a.poster_metal, a.wallpaper_cache, a.wallpaper_os, a.metal_bundle, a.metal_air)

@@ -235,3 +235,15 @@ native-scanout-probe 从全新 RAM loader 实机启动、截图确认桌面。�
 真机日志显示 PosterBoard 的 downsample_4_frag_lph 从未带 ShaderRead 用途的纹理采样，AIR 拒绝该次绘制并将命令缓冲标为失败。驱动现在在 PosterBoard 的兼容单采样二维颜色纹理分配时请求采样绑定，涵盖独立纹理、缓冲区纹理和直接导入 IOSurface 三条路径。保留原描述符用途、原有格式与绑定校验，排除 memoryless 和 framebuffer-only 纹理。图库回调仍有一条重复提交当前图库对象的错误，和绘制拒绝的关系待真机确认。
 
 新 arm64e Metal bundle 已编译，RAM 载荷通过离线校验。切换前查询 xnuloader 状态超时，未发送 stop 或新载荷。设备状态未知，待原厂 Fastboot 重新枚举后复查降采样错误及图库和桌面实际内容。
+
+## 49. A840v2 绘制修正与壁纸真机验收（2026-12-14）
+
+新版已从 Android 经原厂 Fastboot 和 xnuloader 临时启动 iOS 桌面，无返回定时器。启用 pudding 的 A8XX 帧缓冲读取与浮点混合顺序修正，真机 Metal 填充和读回测试通过。DPU v13 两条 VIG 的 REC0 实测同址、行距 4800、每条 600×2608，第二条的 x 偏移为 600。INTF1 在 100.848 ms 内扫描了 12 帧。本轮未测得实际高刷交互帧率，NativeMetal 前端和 DPU 零拷贝仍待接入。[图形栈对照](analysis/GRAPHICS-REFERENCES.md#5-a840v2-图形栈对照2026-12-14)
+
+主屏和锁屏仍是黑底，「添加新墙纸」只有标题。23G90 的 PosterBoard 数据库能成功打开，扩展刷新有回调但列表仍为空。晚启动的独立 LaunchServices 查询能看到 Mercury，重启 PosterBoard 后它仍看不到可用扩展，原生壁纸创建分支未执行。Data 本轮采样 2383 次提交，零失败、零慢速排空。设备保持在本轮 iOS，产物为 local/images/payload-songyuan-gpu-pudding.bin。
+
+## 50. SpringBoard 壁纸预热复测（2026-12-14）
+
+第一版停止时 GPU 归还通过。直接 stage 预热版后 USB 在内核接手后断开，未收到用户态日志。手机回到 Android 后，从新的 RAM loader 启动同一预热版成功，实际进入 SpringBoard 桌面，Metal 填充读回再次通过。
+
+SpringBoard 发出原生 PRSService 预热并收到回调。PosterBoard 的 ExtensionKit 查询返回零条，后续三次原生刷新仍报告零个已知扩展。同一轮 LaunchServices 独立查询返回一个 Mercury，主屏保持黑底。故障收敛到 PosterBoard 的 ExtensionKit 查询及角色初始化，预热和重复刷新均未补齐这段链路。Data 快照有 2070 次提交、零失败、零慢速排空。设备保持 iOS 运行，最新载荷为 local/images/payload-songyuan-gpu-pudding-prewarm.bin。
