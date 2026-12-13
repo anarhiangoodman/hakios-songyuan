@@ -47,6 +47,13 @@ def build(src,kernel,osroot,out):
         path='/private/var/'+name
         if not any(line.split('\t')[4:5]==[path] for line in lines):lines.append(f'd\t755\t{501 if name.startswith("mobile/") else 0}\t{501 if name.startswith("mobile/") else 0}\t{path}')
     # Match upstream's empty persona manifest for a fresh RAM Data volume.
+    existing={line.split('\t')[4] for line in lines if len(line.split('\t'))>=5}
+    for raw in (src/'userland/var.skel.extra').read_text().splitlines():
+        raw=raw.strip()
+        if not raw or raw.startswith('#') or not raw.startswith('d\t'):continue
+        parts=raw.split('\t')
+        if len(parts)>=5 and parts[4] not in existing:
+            lines.append(raw);existing.add(parts[4])
     persona=aux/'var/keybags/persona.kb';persona.parent.mkdir(parents=True,exist_ok=True)
     persona.write_bytes(plistlib.dumps({'UsePersonaManifestVersion':1,'UsePersonaGenerationID':1,'UserPersonaDictionary':{}},fmt=plistlib.FMT_BINARY))
     lines=[line for line in lines if '/private/var/keybags' not in line.split('\t')[4:5] and '/private/var/keybags/persona.kb' not in line.split('\t')[4:5]]
