@@ -41,3 +41,4 @@
 0042-songyuan-dpu-native-scanout.patch
 0043-songyuan-annibale-host-import.patch
 0044-songyuan-scanout-stride-oas36.patch
+0045-songyuan-scanout-tearfree-fallback.patch
