@@ -220,7 +220,7 @@
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "bc61a4b97b2f52f4d945d62b741968c9636292b4",
+      "commit": "41609aa1785da93cde42ef8b294b5390f921a52c",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,
@@ -304,6 +304,10 @@
         {
           "file": "0020-songyuan-springboard-poster-fallback.patch",
           "sha256": "d02683fcb4040c9a9edc309fb6d3c510e8dcef1cf170b1da9df3861119d6a5e1"
+        },
+        {
+          "file": "0021-songyuan-exquerycontroller-all-paths.patch",
+          "sha256": "89813d3df9f18b617df9f8f91d1d33eaf6da6add945058c23be4331bedb5cb37"
         }
       ]
     },
