@@ -3,7 +3,21 @@
 import argparse,hashlib,json,os,plistlib,shutil,stat,subprocess
 from pathlib import Path
 
-def build(src,kernel,osroot,out):
+def install_poster_registration(src, aux):
+    binary = aux/'bin/songyuan-ls-register'
+    source = src/'userland/src/apps/songyuan_ls_register.m'
+    subprocess.run(['xcrun', '--sdk', 'iphoneos', 'clang', '-arch', 'arm64e',
+                    '-miphoneos-version-min=26.0', '-Os', '-fno-objc-arc',
+                    '-framework', 'Foundation', source, '-o', binary], check=True)
+    subprocess.run(['codesign', '-f', '-s', '-', binary], check=True)
+    jobs = aux/'etc/rc.jobs'
+    command = '/annibale/bin/songyuan-ls-register'
+    contents = jobs.read_text()
+    if command not in contents.splitlines():
+        jobs.write_text(contents.rstrip('\n') + '\n' + command + '\n')
+    return hashlib.sha256(binary.read_bytes()).hexdigest()
+
+def build(src,kernel,osroot,out,poster_registration=False):
     version=plistlib.loads((osroot/'System/Library/CoreServices/SystemVersion.plist').read_bytes())
     if version.get('ProductBuildVersion')!='23G90':raise ValueError('requires stock iOS 26.6.2 / 23G90 resources')
     if out.exists():raise ValueError('choose a new output directory')
@@ -68,14 +82,19 @@ def build(src,kernel,osroot,out):
     text='\n'.join(lines)+'\n'
     if len(text.encode())>=131072:raise ValueError('var.skel exceeds init bounded parser')
     (aux/'etc/var.skel').write_text(text)
+    registration_hash = install_poster_registration(src, aux) if poster_registration else None
     artifacts={}
     for label,tree in [('boot',boot),('helper',aux)]:
         image=out/(label+'.apfs');run(['python3',src/'tools/apfs/mkapfs.py','-z','-o',image,'Songyuan='+str(tree)])
         if image.stat().st_size>32<<20:raise ValueError('RAM stage0 volume exceeds budget')
         artifacts[image.name]={'bytes':image.stat().st_size,'sha256':hashlib.sha256(image.read_bytes()).hexdigest()}
     report={'target':'songyuan','stage':'root-userland-candidate','os_build':version['ProductBuildVersion'],'artifacts':artifacts,'hardware_tested':False,'persistent_data':False,'persistent_data_capable':True,'root_rewritten':False}
+    if registration_hash:
+        report['poster_registration'] = {'bin/songyuan-ls-register': registration_hash}
     (out/'manifest.json').write_text(json.dumps(report,indent=2)+'\n');return report
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for name in ['userland','kernel','os-root','out']:p.add_argument('--'+name,type=Path,required=True)
-    a=p.parse_args();print(json.dumps(build(a.userland.resolve(),a.kernel.resolve(),a.os_root.resolve(),a.out.resolve()),indent=2))
+    p.add_argument('--poster-registration', action='store_true',
+                   help='Build and schedule the 23G90 wallpaper provider registration helper')
+    a=p.parse_args();print(json.dumps(build(a.userland.resolve(),a.kernel.resolve(),a.os_root.resolve(),a.out.resolve(),a.poster_registration),indent=2))

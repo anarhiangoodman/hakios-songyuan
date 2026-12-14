@@ -42,6 +42,8 @@ EXTRA_CFLAGS=-DSONGYUAN_PORT LOADER_VERSION=songyuan-runtime bash xnuloader/buil
 
 回到仓库根目录。OS_ROOT 必须是从同版原厂 OS 提取的资源目录，不能指向手机个人 Data。系统镜像本身继续使用已有 unixnu，不重新制作或写入。
 
+在 23G90 上测试壁纸时，可给下方的 build-stage0.py 加上 `--poster-registration`。该选项编译注册工具并加入 rc.jobs，启动时会尝试补登记缺失的扩展，可能更新 Data 上的 LaunchServices 数据库。默认关闭。核对日志中 MercuryPoster 和 GradientPosterExtension 各自的 `linked=1`，再单独验收扩展启动和锁屏显示。关联成功仅表明系统能枚举扩展。
+
 ```sh
 python3 tools/build-stage0.py \
   --userland local/builds/runtime-new/hackios-xnu-userland \
