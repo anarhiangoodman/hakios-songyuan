@@ -54,7 +54,7 @@ class PayloadOptions(unittest.TestCase):
             d=pathlib.Path(d);k=d/'mach';k.write_bytes(b'k');out=d/'p.bin'
             def fake_run(argv,check=True):out.write_bytes(b'XNUP')
             with patch.object(bp.subprocess,'run',side_effect=fake_run):
-                r=bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,cpufreq=1,fb_dcs=4,battery=True,tu_debug='gmem,nocb',tu_cb_off=True,adsp=True,speaker=True,pcie=3)
+                r=bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,cpufreq=1,fb_dcs=4,battery=True,tu_debug='gmem,nocb',tu_cb_off=True,adsp=True,speaker=True,pcie=3,metal_flow=4)
             self.assertIn('cpufreq=1',r['cmdline'])
             self.assertIn('fb_dcs=4',r['cmdline'])
             self.assertIn('battery=1',r['cmdline'])
@@ -63,9 +63,11 @@ class PayloadOptions(unittest.TestCase):
             self.assertIn('annibale_adsp=1',r['cmdline'])
             self.assertIn('annibale_speaker=1',r['cmdline'])
             self.assertIn('pcie=3',r['cmdline'])
-            self.assertEqual((r['cpufreq'],r['fb_dcs'],r['battery_enabled'],r['tu_debug'],r['tu_cb_off'],r['adsp_enabled'],r['speaker_enabled'],r['pcie']),(1,4,True,'gmem,nocb',True,True,True,3))
+            self.assertIn('metal-flow=4',r['cmdline'])
+            self.assertEqual((r['cpufreq'],r['fb_dcs'],r['battery_enabled'],r['tu_debug'],r['tu_cb_off'],r['adsp_enabled'],r['speaker_enabled'],r['pcie'],r['metal_flow']),(1,4,True,'gmem,nocb',True,True,True,3,4))
             with self.assertRaises(ValueError):bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,cpufreq=9)
             with self.assertRaises(ValueError):bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,fb_dcs=9)
             with self.assertRaises(ValueError):bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,tu_debug='bad flag')
             with self.assertRaises(ValueError):bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,pcie=99)
+            with self.assertRaises(ValueError):bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,metal_flow=9)
 if __name__=='__main__':unittest.main()

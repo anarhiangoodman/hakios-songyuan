@@ -1,0 +1,38 @@
+From 6fcd89c257e0d0999505b9792f8d0173df86c382 Mon Sep 17 00:00:00 2001
+From: anarhiangoodman <founv@foxmail.com>
+Date: Mon, 14 Dec 2026 11:13:12 +0800
+Subject: [PATCH] songyuan: wait up to 50 ms on GPU fence for all
+ scanout/fallback surfaces
+
+---
+ xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp b/xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp
+index 57970a9..f9e9bc4 100644
+--- a/xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp
++++ b/xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp
+@@ -774,7 +774,7 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
+         for (unsigned layer = 1; layer < SWAP_LAYERS; layer++)
+             eligible = eligible && !swapWord(swap, SWAP_SURFACE(layer));
+         uint32_t completed = 0;
+-        eligible = eligible && MiniIOSurfacePrepareScanout(surface, 20, &completed) == kIOReturnSuccess;
++        eligible = eligible && MiniIOSurfacePrepareScanout(surface, 50, &completed) == kIOReturnSuccess;
+ 
+         IOLockLock(fLock);
+         bool presented = eligible && !flip.ready && !fPowerOffRequested &&
+@@ -813,9 +813,9 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
+         bool rejected = false;
+         for (unsigned layer=0;layer<SWAP_LAYERS;layer++) {
+             MiniIOSurface *surface=surfaces[layer];
+-            if (surface == NULL || surface->drawn == 0) continue;
++            if (surface == NULL) continue;
+             uint32_t completed=0;
+-            if (MiniIOSurfacePrepareScanout(surface, 20, &completed) != kIOReturnSuccess) rejected=true;
++            if (MiniIOSurfacePrepareScanout(surface, 50, &completed) != kIOReturnSuccess) rejected=true;
+         }
+         if (rejected) {
+             IOLockLock(fSwapLock);fStatLost++;finishSwapLocked();IOLockUnlock(fSwapLock);
+-- 
+2.50.1 (Apple Git-155)
+
