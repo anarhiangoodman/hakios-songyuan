@@ -26,3 +26,4 @@
 0026-songyuan-rb-client-entitlement-hook.patch
 0027-songyuan-rb-entitlements-hook.patch
 0028-songyuan-rb-allow-launch-extensions.patch
+0029-songyuan-inject-extensionkitservice.patch

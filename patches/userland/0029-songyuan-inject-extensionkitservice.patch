@@ -1,0 +1,30 @@
+From bfe06c167356ec54353a66994de12dc31e2290a6 Mon Sep 17 00:00:00 2001
+From: anarhiangoodman <founv@foxmail.com>
+Date: Mon, 14 Dec 2026 13:41:59 +0800
+Subject: [PATCH] songyuan: install posterkit.provider fallback in
+ extensionkitservice
+
+---
+ userland/src/inject/inject_posterboard.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/userland/src/inject/inject_posterboard.c b/userland/src/inject/inject_posterboard.c
+index 695a276..aac12bd 100644
+--- a/userland/src/inject/inject_posterboard.c
++++ b/userland/src/inject/inject_posterboard.c
+@@ -799,6 +799,12 @@ install_posterboard(void)
+         }
+         return;
+     }
++    if (!strcmp(program, "extensionkitservice")) {
++        if (pb26_recovery_enabled()) {
++            pb26_install_query_fallback();
++        }
++        return;
++    }
+     if (!strcmp(program, "SpringBoard")) {
+         if (pb26_recovery_enabled()) {
+             pb26_install_query_fallback();
+-- 
+2.50.1 (Apple Git-155)
+
