@@ -121,7 +121,7 @@ def validate(userland,stage0,payload=None):
         if [t for t in cmd if t.startswith('songyuan_poster_recover=')]!=(['songyuan_poster_recover=1'] if recovery else []) or (recovery and not manifest.get('poster_recovery_capable')):raise ValueError('poster recovery differs from helper/manifest')
         if 'display_hz' in meta:
             hz=meta['display_hz']
-            if hz not in (60,120) or [t for t in cmd if t.startswith(('fb_hz=','fb_ca_hz='))]!=[f'fb_hz={hz}',f'fb_ca_hz={hz}']:raise ValueError('display pacing differs from manifest')
+            if hz not in (60,120,185) or [t for t in cmd if t.startswith(('fb_hz=','fb_ca_hz='))]!=[f'fb_hz={hz}',f'fb_ca_hz={hz}']:raise ValueError('display pacing differs from manifest')
         beat=[token for token in cmd if token.startswith('fb_beat=')]
         if beat!=(['fb_beat=0'] if meta.get('frame_pacing_immediate') else []):
             raise ValueError('immediate frame pacing differs from manifest')

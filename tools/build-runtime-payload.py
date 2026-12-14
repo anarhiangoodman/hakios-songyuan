@@ -12,7 +12,7 @@ def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_prob
  if budget!=0 and not 10<=budget<=(900 if persistent_data else 240):raise ValueError('budget must be 10..240 seconds, or at most 900 for persistent Data')
  if separate_disks and not persistent_data:raise ValueError('separate disks require persistent Data')
  if cpus not in (1,8):raise ValueError('cpus must be 1 or explicitly requested 8')
- if display_hz not in (60,120):raise ValueError('display Hz must be 60 or 120')
+ if display_hz not in (60,120,185):raise ValueError('display Hz must be 60, 120, or 185')
  files={'kernel':kernel}
  cmd=f'bootcpu=7 cpus={cpus} ufs=2 ufs_native=0 autounlock=0'
  cmd+=f' fb_hz={display_hz} fb_ca_hz={display_hz}'
@@ -122,7 +122,7 @@ if __name__=='__main__':
  p.add_argument('--native-scanout',action='store_true',help='opt in to SM8850 dual-VIG zero-copy IOSurface scanout')
  p.add_argument('--poster-prewarm',action='store_true',help='request native PosterBoard initialization from SpringBoard')
  p.add_argument('--poster-recovery',action='store_true',help='bounded native PosterBoard extension initialization retry for 23G90')
- p.add_argument('--display-hz',type=int,choices=[60,120],default=60,help='frame pacing and CoreAnimation interval; does not reprogram panel hardware')
+ p.add_argument('--display-hz',type=int,choices=[60,120,185],default=60,help='frame pacing and CoreAnimation interval; does not reprogram panel hardware')
  p.add_argument('--frame-pacing-immediate',action='store_true',help='present after GPU completion without waiting for a second software beat')
  p.add_argument('--gpu-perf',type=int,choices=range(1,19),help='optional fixed GPU OPP 1..18 (160..1200 MHz); omit for 160-1200 MHz DCVS')
  p.add_argument('--cpufreq',type=int,choices=[0,1,2,3],help='SM8850 pdp-scmi cpufreq mode (0 off, 1 governor, 2 read-only probe, 3 ceiling)')
