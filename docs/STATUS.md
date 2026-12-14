@@ -247,3 +247,20 @@ native-scanout-probe 从全新 RAM loader 实机启动、截图确认桌面。�
 第一版停止时 GPU 归还通过。直接 stage 预热版后 USB 在内核接手后断开，未收到用户态日志。手机回到 Android 后，从新的 RAM loader 启动同一预热版成功，实际进入 SpringBoard 桌面，Metal 填充读回再次通过。
 
 SpringBoard 发出原生 PRSService 预热并收到回调。PosterBoard 的 ExtensionKit 查询返回零条，后续三次原生刷新仍报告零个已知扩展。同一轮 LaunchServices 独立查询返回一个 Mercury，主屏保持黑底。故障收敛到 PosterBoard 的 ExtensionKit 查询及角色初始化，预热和重复刷新均未补齐这段链路。Data 快照有 2070 次提交、零失败、零慢速排空。设备保持 iOS 运行，最新载荷为 local/images/payload-songyuan-gpu-pudding-prewarm.bin。
+
+## 51. 185 Hz 与壁纸/图库扩展适配进展（2026-12-14）
+
+本轮围绕壁纸扩展启动、图库预览与 185 Hz 显示刷新率推进，当前已按用户要求暂停 HakiOS 线调试并提交三仓库代码：
+
+1. **内核与工具链**：
+   - `MiniSandbox` 新增 `type 1`（Mach）扩展支持（`test-minisandbox-issue.py` 348 项检查通过），实机消除 `extensionkitservice` `type 1 flags 0x30000` `ENOTSUP`。
+   - `MiniAMFI` 为 `com.apple.runningboard.posterkit.host` / `com.apple.springboard.*` 注入 `com.apple.posterkit.provider` 到 `com.apple.extensionkit.host.extension-point-identifiers`，实机消除 `Host with PID is missing entitlements` 与 `Bootstrapping failed`，`PosterBoard` 可原生发现 19 个扩展。
+   - `tools/build-runtime-payload.py` 与 `tools/validate-runtime-offline.py` 放行 `--display-hz 185`，实机确认 `UIScreen.maximumFramesPerSecond=185` 与 `IOMFBDisplayRefresh: 185 Hz (frames paced at 185: fb_hz)`。
+2. **用户态壁纸与图库修复**：
+   - `inject_posterboard.c` 新增 `pb26_seed_ui_running_extension()`，消除 `_EXRunningUIExtension` 类型转换 abort；扩展启动不再崩溃。
+   - 修正 `PBFBasicPosterGalleryLayoutProvider` 在构造函数阶段未加载导致 `bl=0` 的问题（在 `pb26_hook_gallery_init()` 懒加载挂载，兼容 `handlePosterDescriptorsDidChange:withCompletion:` 与 `setPosterDescriptorsByExtensionBundleIdentifier:`，实机确认 `gc=1 bl=1 ip=1 ds=1`）；移植 `PBFInitialPosterHelper` 兜底；放行 `com.apple.runningboard.extensionkit`，消除 `RBEntitlements denied`。
+   - `sb_metal_experiment.m` 适配 `pure_native_metal` 的 `NativeBridgeMetalDevice`（不再依赖已移除的 `libannibaleair.dylib`），实机确认 `MercuryPosterExtension` 成功拿到 `NativeBridgeMetalDevice(Adreno (TM) 840 (raytracing disabled))`（`apple3=1`、`registration device=1`）。
+3. **暂停时剩余阻塞**：
+   - `MercuryPosterExtension`（无论 `type=1` 还是 `type=8`）仍在 `process-launch` 阶段卡住 20 秒并被 `SpringBoard` Watchdog（`0x8BADF00D`）终止，锁屏/图库预览保持黑框（`Poster scene is not ready: no content` / `PosterUIFoundation.errorDomain 8: timeout hit`）。
+   - 重启后首次进入桌面期间，因 `MercuryPosterExtension` 与 `gpsd` 反复重试、Metal pipeline 编译及 185 Hz 渲染，大核长期运行在 `2880 MHz`（温度 ~70°C），造成首次进桌面卡顿与发热。
+   - 已在 `inject_posterboard.c` 的 `install_mercury()` 植入 4s/10s 主线程栈采样器（`pb26_mercury_sampler`），编译与 `test-sb-metal-inject.py` 均已通过，待后续恢复时可直接上机定位卡死调用栈。
