@@ -20,6 +20,7 @@ p.add_argument('--resume-from',type=Path,help='prior successful keep-loader repo
 a=p.parse_args()
 if not 1<=a.budget<=(900 if a.persistent_data else 240):raise ValueError('unexpected runtime budget')
 if a.sample_every and a.sample_every<90:raise ValueError('sampling interval must be at least 90 seconds')
+loader_manifest=json.loads(a.image.with_suffix('.json').read_text())
 for artifact,stage in [(a.image,'runtime-ready'),(a.payload,'runtime-candidate')]:
  m=json.loads(artifact.with_suffix('.json').read_text())
  if artifact.stat().st_size>50<<20 or m['stage']!=stage or m.get('storage_writes_enabled') is not a.persistent_data:
@@ -37,6 +38,11 @@ try:
   if d.getvar('result')!=previous['loader_result']:raise ValueError('resident loader state changed')
  else:
   before=r.inspect(d)
+  split_layout = before.get('layout') == 'darwin16-darwin_var32'
+  split_loader = (loader_manifest.get('storage_layout') == 'darwin16-darwin_var32'
+                  or loader_manifest.get('separate_disks') is True)
+  if split_layout and not split_loader:
+   raise ValueError('runtime loader must support the current darwin root layout')
   serial=os.environ['ANDROID_SERIAL'];d.adb('reboot','bootloader')
   c.wait_for(lambda:serial+'\t' in d.run(['fastboot','devices']),60,'no Android Fastboot')
   d.run(['fastboot','-s',serial,'boot',str(a.image.resolve())],timeout=40)

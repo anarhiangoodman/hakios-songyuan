@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "be47dfe3a2f28a82ce471eed6807af5a1cedea48",
+      "commit": "99677f041c0049c5d99b6598ce75b14f3ddaa61f",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
