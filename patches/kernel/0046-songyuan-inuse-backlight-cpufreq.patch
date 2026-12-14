@@ -1,0 +1,103 @@
+From b6794f5aed9d8c2192e079df0d626505c72e149c Mon Sep 17 00:00:00 2001
+From: anarhiangoodman <founv@foxmail.com>
+Date: Mon, 14 Dec 2026 09:54:51 +0800
+Subject: [PATCH] songyuan: wire IOSurface inUse scanout, SM8850 DSI0
+ backlight, and SCMI cpufreq
+
+---
+ xnu/files/bsd/dev/annibale/annibale_cpufreq.c    | 13 +++++++++++++
+ xnu/files/iokit/Kernel/MiniAppleARMBacklight.cpp |  5 +++++
+ xnu/files/iokit/Kernel/MiniFramebufferDCS.inc    | 12 ++++++++++++
+ 3 files changed, 30 insertions(+)
+
+diff --git a/xnu/files/bsd/dev/annibale/annibale_cpufreq.c b/xnu/files/bsd/dev/annibale/annibale_cpufreq.c
+index 9da0bf8..74953e8 100644
+--- a/xnu/files/bsd/dev/annibale/annibale_cpufreq.c
++++ b/xnu/files/bsd/dev/annibale/annibale_cpufreq.c
+@@ -48,10 +48,17 @@ extern bool disable_serial_output;
+ extern bool disable_kprintf_output;
+ extern bool ml_cpu_idle_time(int cpu_id, uint64_t *idle);
+ 
++#ifdef SONGYUAN_PORT
++#define SCMI_SHMEM_PHYS         0x1d838000UL
++#define SCMI_SHMEM_SIZE         0x200U
++#define SCMI_DOORBELL_PHYS      0x18830000UL
++#define SCMI_DOORBELL_SIZE      0x300UL
++#else
+ #define SCMI_SHMEM_PHYS         0x17b4e000UL
+ #define SCMI_SHMEM_SIZE         0x200U
+ #define SCMI_DOORBELL_PHYS      0x17830000UL
+ #define SCMI_DOORBELL_SIZE      0x300UL
++#endif
+ #define SCMI_DOORBELL           (0x100 + 4)     /* channel 0 */
+ #define SHMEM_STATUS            0x04            /* bit 0: free (the platform is done with it), bit 1: error */
+ #define SHMEM_FLAGS             0x10            /* bit 0: an interrupt when done; we poll */
+@@ -100,9 +107,15 @@ static const struct {
+ 	vm_offset_t phys;
+ 	uint32_t first, last;   /* sensors (stock thermal-zones: cpu-0-*, cpuss-0-*; cpu-1-*, cpuss-1-*; gpuss-*) */
+ } tsens_groups[] = {
++#ifdef SONGYUAN_PORT
++	{ "cluster 0", 0x0c22a000, 0, 11 },
++	{ "cluster 1", 0x0c22c000, 0, 3 },
++	{ "GPU", 0x0c22e000, 0, 11 },
++#else
+ 	{ "cluster 0", 0x0c228000, 1, 14 },
+ 	{ "cluster 1", 0x0c229000, 1, 6 },
+ 	{ "GPU", 0x0c22a000, 1, 8 },
++#endif
+ };
+ #define TSENS_GROUPS            (sizeof(tsens_groups) / sizeof(tsens_groups[0]))
+ #define TSENS_GPU               2
+diff --git a/xnu/files/iokit/Kernel/MiniAppleARMBacklight.cpp b/xnu/files/iokit/Kernel/MiniAppleARMBacklight.cpp
+index 914fd37..d69bd5f 100644
+--- a/xnu/files/iokit/Kernel/MiniAppleARMBacklight.cpp
++++ b/xnu/files/iokit/Kernel/MiniAppleARMBacklight.cpp
+@@ -43,8 +43,13 @@
+  * (inferred). The two are mapped onto each other linearly. Both start at their maximum, as the picture
+  * does: not darkened.
+  */
++#ifdef SONGYUAN_PORT
++#define kBLValueMin             7u
++#define kBLValueMax             0x1e78u
++#else
+ #define kBLValueMin             5u
+ #define kBLValueMax             0x1a5eu
++#endif
+ #define kBLMilliNitsMin         5000u
+ #define kBLMilliNitsMax         400000u
+ #define kBLLevelFull            1024u
+diff --git a/xnu/files/iokit/Kernel/MiniFramebufferDCS.inc b/xnu/files/iokit/Kernel/MiniFramebufferDCS.inc
+index 70391f6..0f15356 100644
+--- a/xnu/files/iokit/Kernel/MiniFramebufferDCS.inc
++++ b/xnu/files/iokit/Kernel/MiniFramebufferDCS.inc
+@@ -52,7 +52,11 @@ extern uint32_t annibale_bl_trace;
+ void annibale_tl(const char * format, ...) __printflike(1, 2);
+ }
+ 
++#ifdef SONGYUAN_PORT
++#define DCS_DSI0_PHYS           0x09ac0000UL
++#else
+ #define DCS_DSI0_PHYS           0x0ae94000UL
++#endif
+ #define DCS_DSI_SIZE            0x1000UL
+ 
+ #define DSI_HW_VERSION          0x000
+@@ -181,7 +185,15 @@ dcs_problem(const struct dcs_regs * b, const struct dcs_regs * a)
+ static uint32_t
+ dcs_frames(void)
+ {
++#ifdef SONGYUAN_PORT
++	static vm_offset_t syIntf1;
++	if (!syIntf1) {
++		syIntf1 = ml_io_map(0x09800000ULL + 0x18e000u, 0x1000u);
++	}
++	return syIntf1 ? *(volatile uint32_t *)(syIntf1 + DSI_INTF_FRAME_COUNT) : 0;
++#else
+ 	return flip_rd(FLIP_INTF(1) + DSI_INTF_FRAME_COUNT);
++#endif
+ }
+ 
+ /*
+-- 
+2.50.1 (Apple Git-155)
+

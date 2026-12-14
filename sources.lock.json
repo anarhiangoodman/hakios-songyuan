@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "99677f041c0049c5d99b6598ce75b14f3ddaa61f",
+      "commit": "b6794f5aed9d8c2192e079df0d626505c72e149c",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -190,6 +190,10 @@
         {
           "file": "0045-songyuan-scanout-tearfree-fallback.patch",
           "sha256": "965100c80a7f60714a3662bc1f08db93e9cacf956f6764fd785be52935736733"
+        },
+        {
+          "file": "0046-songyuan-inuse-backlight-cpufreq.patch",
+          "sha256": "ee07458af25d9c7e5a024daf215087970e5a25f3528d3b68980c3cb095919762"
         }
       ]
     },
