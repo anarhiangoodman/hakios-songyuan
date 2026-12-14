@@ -28,7 +28,7 @@ def build(src,kernel,osroot,out):
     for plist in (aux/'LaunchDaemons').glob('*.plist'):plist.chmod(0o644)
     run(['python3',src/'userland/mkcache.py',osroot/'System/Library/xpc/launchd.plist',aux/'LaunchDaemons',aux/'xpc/launchd.plist'])
     (aux/'etc/rc').write_text('exec /sbin/launchd.ios\n');(aux/'etc/rc.jobs').write_text('# No synthetic input or hardware probes.\n')
-    (aux/'etc/inject.conf').write_text('/annibale/lib/libannibale-sb26.dylib SpringBoard PosterBoard MercuryPosterExtension WidgetRenderer_Default SharingUIService Preferences lsd\n')
+    (aux/'etc/inject.conf').write_text('/annibale/lib/libannibale-sb26.dylib SpringBoard PosterBoard MercuryPosterExtension WidgetRenderer_Default SharingUIService Preferences lsd runningboardd\n')
     # The source is the extracted stock OS template, never a device's personal Data.
     lines=[]
     for directory,dirs,files in os.walk(osroot/'private/var',followlinks=False):

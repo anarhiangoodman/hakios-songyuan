@@ -220,7 +220,7 @@
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "c449585d20411e8f790999afdcd7a2c548046576",
+      "commit": "8307ca2b48da602702cc4fc0ca2074927a16f081",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,
@@ -316,6 +316,10 @@
         {
           "file": "0023-songyuan-poster-required-host-entitlements.patch",
           "sha256": "9eb0e563427fa7d4e5849c708c9b94f892a26ab02976d15285c88e99e2a52293"
+        },
+        {
+          "file": "0024-songyuan-runningboardd-and-ls-register.patch",
+          "sha256": "dd6ba9379acbb97c70ec97f313b5ec16bbe55feca66e76339b9d96fb9c45afb2"
         }
       ]
     },
