@@ -220,7 +220,7 @@
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "382efd9256204db3b10ffd395a29c48169fd8ec2",
+      "commit": "bc61a4b97b2f52f4d945d62b741968c9636292b4",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,
@@ -300,6 +300,10 @@
         {
           "file": "0019-songyuan-disable-tap-to-wake.patch",
           "sha256": "911cdfe6a7faf7c9d67ec7d49c53a2a60aa9b03cb1d9b005d1e09d77ece32b28"
+        },
+        {
+          "file": "0020-songyuan-springboard-poster-fallback.patch",
+          "sha256": "d02683fcb4040c9a9edc309fb6d3c510e8dcef1cf170b1da9df3861119d6a5e1"
         }
       ]
     },
