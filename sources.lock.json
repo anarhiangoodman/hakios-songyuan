@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "ff926de6b6173590894ea63765b6b4b0cc4316c1",
+      "commit": "e76e9f6fd79fce6b493e9a95d167aef39aba17bb",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -202,6 +202,10 @@
         {
           "file": "0048-songyuan-rpmh-adsp-addresses.patch",
           "sha256": "bbeaaf8a789358f4d1d1da5d5510a72879e383a6708f292b0223a5a02f5cb116"
+        },
+        {
+          "file": "0049-songyuan-adsp-tfa98xx-pcie-peach.patch",
+          "sha256": "511f2474c2aca04817622a64786b4e26f1a2267d80850106e8391a3ee6d9fb01"
         }
       ]
     },

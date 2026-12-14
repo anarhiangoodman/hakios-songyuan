@@ -1,0 +1,161 @@
+From e76e9f6fd79fce6b493e9a95d167aef39aba17bb Mon Sep 17 00:00:00 2001
+From: anarhiangoodman <founv@foxmail.com>
+Date: Mon, 14 Dec 2026 11:02:44 +0800
+Subject: [PATCH] songyuan: wire ADSP/AudioReach/TFA98xx (0x34/0x35) and
+ PCIe0/Peach (0x110e, bd_songyuan.elf)
+
+---
+ xnu/files/bsd/dev/annibale/annibale_adsp.c    |  9 +++++++
+ xnu/files/bsd/dev/annibale/annibale_audio.c   | 12 +++++++++-
+ .../bsd/dev/annibale/annibale_audio_amp.c     | 24 ++++++++++++++++---
+ xnu/files/bsd/dev/mhi/mhi_pcie.c              | 15 +++++++++++-
+ 4 files changed, 55 insertions(+), 5 deletions(-)
+
+diff --git a/xnu/files/bsd/dev/annibale/annibale_adsp.c b/xnu/files/bsd/dev/annibale/annibale_adsp.c
+index 6b490dc..c9d70e5 100644
+--- a/xnu/files/bsd/dev/annibale/annibale_adsp.c
++++ b/xnu/files/bsd/dev/annibale/annibale_adsp.c
+@@ -1141,14 +1141,23 @@ static void annibale_adsp_boot_thread(void *arg __unused, wait_result_t w __unus
+ 		(void)glink_init_queues(false);
+ 		adsp_hw_up = true;
+ 	} else {
++#ifdef SONGYUAN_PORT
++		uint32_t try_boot = 0;
++#else
+ 		uint32_t try_boot = 1;
++#endif
+ 		PE_parse_boot_argn("annibale_adsp", &try_boot, sizeof(try_boot));
+ 		if (try_boot != 0) {
++#ifndef SONGYUAN_PORT
+ 			/* Let Adreno 830 GPU finish TrustZone SCM zap authentication first so PAS SMC calls do not contend. */
+ 			extern bool adreno8_init_done;
+ 			for (unsigned wait = 0; wait < 120 && !adreno8_init_done; wait++) {
+ 				sleep_ms(100);
+ 			}
++#else
++			/* Allow hakios_gen8_init() to complete GPU zap authentication first. */
++			sleep_ms(2000);
++#endif
+ 			uint64_t probe_sz = 0;
+ 			for (unsigned wait = 0; wait < 50 &&
+ 			    !annibale_ufs_fat16_fw_read("adsp_dtb.mdt", &probe_sz, NULL, 0); wait++) {
+diff --git a/xnu/files/bsd/dev/annibale/annibale_audio.c b/xnu/files/bsd/dev/annibale/annibale_audio.c
+index 4e3a4e9..70cd653 100644
+--- a/xnu/files/bsd/dev/annibale/annibale_audio.c
++++ b/xnu/files/bsd/dev/annibale/annibale_audio.c
+@@ -383,9 +383,19 @@ annibale_audio_init(void)
+ {
+ #ifdef SONGYUAN_PORT
+     extern void hakios_gen8_init(void);
++    extern void annibale_adsp_init(void);
++    extern void annibale_audio_reach_init(void);
++    int sy_major = cdevsw_add(-1, &audio_cdevsw);
++    if (sy_major >= 0) {
++        (void)devfs_make_node(makedev(sy_major, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "annibale-audio");
++    }
++    report_call = thread_call_allocate(audio_report, NULL);
+     hakios_gen8_init();
++    annibale_adsp_init();
++    annibale_audio_reach_init();
++    mhi_pcie_init();
+     annibale_outbox_init();
+-    printf("songyuan: K90 audio/PMIC/radio/GPU initializers excluded\n");
++    printf("songyuan: gen8/adsp/audio_reach/pcie/outbox hooks initialized\n");
+     return;
+ #endif
+ 	annibale_reboot_probe();
+diff --git a/xnu/files/bsd/dev/annibale/annibale_audio_amp.c b/xnu/files/bsd/dev/annibale/annibale_audio_amp.c
+index a32f7e9..33a6f16 100644
+--- a/xnu/files/bsd/dev/annibale/annibale_audio_amp.c
++++ b/xnu/files/bsd/dev/annibale/annibale_audio_amp.c
+@@ -31,15 +31,29 @@ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+ 
+ #define PIN_SDA                 64u
+ #define PIN_SCL                 65u
++#ifdef SONGYUAN_PORT
++/* SM8850 songyuan live FDT: QUP3 SE0 (GPIO64/65), tfa98xx@34 (rst=54, irq=47), tfa98xx@35 (rst=10, irq=11), tfa98xx@36 (rst=166, irq=167). */
++#define PIN_IRQ_TOP             11u
++#define PIN_SPK_SW              67u
++#define PIN_IRQ_BOT             47u
++#define PIN_RST_BOT             54u
++#define PIN_RST_TOP             10u
++
++#define TFA_ADDR_TOP            0x35u
++#define TFA_ADDR_BOT            0x34u
++#define SIA_ADDR_TOP            0x6cu
++#define SIA_ADDR_BOT            0x6eu
++
++/* Factory calibrated DC impedance from /mnt/vendor/persist/audio/tfa_calr.txt (mOhm). */
++#define TFA_CAL_TOP_MOHM        5885u
++#define TFA_CAL_BOT_MOHM        6077u
++#else
+ #define PIN_IRQ_TOP             66u
+ #define PIN_SPK_SW              67u
+ #define PIN_IRQ_BOT             84u
+ #define PIN_RST_BOT             107u
+ #define PIN_RST_TOP             108u
+ 
+-#define GPIO_CFG(p)             (tlmm_base + 0x1000UL * (p))
+-#define GPIO_IO(p)              (tlmm_base + 0x1000UL * (p) + 4UL)
+-
+ /* Known I2C 7-bit slave addresses */
+ #define TFA_ADDR_TOP            0x36u
+ #define TFA_ADDR_BOT            0x34u
+@@ -49,6 +63,10 @@ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+ /* Factory calibrated DC impedance from persist/audio/tfa_calr.txt (in mOhm) */
+ #define TFA_CAL_TOP_MOHM        5885u
+ #define TFA_CAL_BOT_MOHM        5827u
++#endif
++
++#define GPIO_CFG(p)             (tlmm_base + 0x1000UL * (p))
++#define GPIO_IO(p)              (tlmm_base + 0x1000UL * (p) + 4UL)
+ 
+ /* TFA9865 / TFA9866 (tfa_family = 2) registers & bitfields (bf = (reg<<8) | (pos<<4) | (width-1)) */
+ #define TFA6X_REG_SYS_CONTROL0  0x00u
+diff --git a/xnu/files/bsd/dev/mhi/mhi_pcie.c b/xnu/files/bsd/dev/mhi/mhi_pcie.c
+index a7fabe8..35a83a1 100644
+--- a/xnu/files/bsd/dev/mhi/mhi_pcie.c
++++ b/xnu/files/bsd/dev/mhi/mhi_pcie.c
+@@ -144,7 +144,11 @@ wr(vm_offset_t address, uint32_t value)
+ #define DM_CORE_PHYS              0x40000000UL      /* "dm_core" 0xf1d, "elbi" 0xa8, "iatu" at +0x1000 for 0x1000 */
+ #define DM_CORE_SIZE              0x002000UL        /* one mapping covers all three */
+ #define IATU_OFF                  0x00001000UL
++#ifdef SONGYUAN_PORT
++#define CONF_PHYS                 0x41000000UL      /* SM8850 /soc/pcie@1c00000 conf window */
++#else
+ #define CONF_PHYS                 0x40100000UL      /* "conf": the window config accesses go through */
++#endif
+ #define CONF_SIZE                 0x0001000UL       /* the vendor's remapped window is 4 KiB (pci-msm.c 3619) */
+ #define PCIE_SM_PHYS              0x01d07000UL      /* "pcie_sm", 0x7000 */
+ #define PCIE_SM_SIZE              0x0007000UL
+@@ -219,9 +223,14 @@ static const struct { uint32_t offset; const char *name; } pcie0_clocks[] = {
+ #define IATU_TYPE_CFG1            0x05              /* type 1 config, across a bridge (line 185) */
+ #define BDF(bus, devfn)           ((uint32_t)(bus) << 24 | (uint32_t)(devfn) << 16)     /* pci-msm.c 307 */
+ 
+-/* the endpoint the device tree expects (wlan_kiwi, line 1005: supported-ids <0x1107>) */
++/* the endpoint the device tree expects */
+ #define WCN_VENDOR                0x17cb
++#ifdef SONGYUAN_PORT
++/* SM8850 songyuan live Android: 0000:01:00.0 is 17cb:110e rev 0x01 (peach_v2 / cnss_pci0). */
++#define WCN7850_DEVICE            0x110e
++#else
+ #define WCN7850_DEVICE            0x1107
++#endif
+ 
+ /* the card's register block (Linux 6.6 drivers/bus/mhi/common.h 17-27, 111-114) */
+ #define MHI_REGLEN                0x00
+@@ -1034,7 +1043,11 @@ mhi_pcie_radio_registers(uint64_t *pa, uint64_t *size)
+ const uint8_t *
+ mhi_pcie_radio_file(const char *name, uint64_t *size)
+ {
++#ifdef SONGYUAN_PORT
++	static char board[32] = "bd_songyuan.elf";
++#else
+ 	static char board[32] = "bdwlan.elf";
++#endif
+ 	const char *last = strrchr(name, '/'), *file = NULL;
+ 	uint32_t firmware = 0;
+ 	int disk = 0;
+-- 
+2.50.1 (Apple Git-155)
+
