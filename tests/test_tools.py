@@ -54,11 +54,14 @@ class PayloadOptions(unittest.TestCase):
             d=pathlib.Path(d);k=d/'mach';k.write_bytes(b'k');out=d/'p.bin'
             def fake_run(argv,check=True):out.write_bytes(b'XNUP')
             with patch.object(bp.subprocess,'run',side_effect=fake_run):
-                r=bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,cpufreq=1,fb_dcs=4,battery=True)
+                r=bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,cpufreq=1,fb_dcs=4,battery=True,tu_debug='gmem,nocb',tu_cb_off=True)
             self.assertIn('cpufreq=1',r['cmdline'])
             self.assertIn('fb_dcs=4',r['cmdline'])
             self.assertIn('battery=1',r['cmdline'])
-            self.assertEqual((r['cpufreq'],r['fb_dcs'],r['battery_enabled']),(1,4,True))
+            self.assertIn('tu-debug=gmem,nocb',r['cmdline'])
+            self.assertIn('tu-cb=0',r['cmdline'])
+            self.assertEqual((r['cpufreq'],r['fb_dcs'],r['battery_enabled'],r['tu_debug'],r['tu_cb_off']),(1,4,True,'gmem,nocb',True))
             with self.assertRaises(ValueError):bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,cpufreq=9)
             with self.assertRaises(ValueError):bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,fb_dcs=9)
+            with self.assertRaises(ValueError):bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,tu_debug='bad flag')
 if __name__=='__main__':unittest.main()

@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "9d2e86205cf2204192fea67bbe77597df262c494",
+      "commit": "ff926de6b6173590894ea63765b6b4b0cc4316c1",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -198,13 +198,17 @@
         {
           "file": "0047-songyuan-pdp-scmi-dcs-battery.patch",
           "sha256": "301544c75d39c63bb6884b6be08e5a49bc7f92de9d2aaa1c6a7a66a31be7d5c5"
+        },
+        {
+          "file": "0048-songyuan-rpmh-adsp-addresses.patch",
+          "sha256": "bbeaaf8a789358f4d1d1da5d5510a72879e383a6708f292b0223a5a02f5cb116"
         }
       ]
     },
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "7b74a44c4a14cbf07415d84af092cbd8837bf3bf",
+      "commit": "d51f944373d2794ad03401ea76942f6507054db9",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,
@@ -268,6 +272,10 @@
         {
           "file": "0015-songyuan-posterboard-trace-only.patch",
           "sha256": "5d13bda430f89d1c1cda8ff938a6b475181b3f43a46783bd4edcc193e31d4ed3"
+        },
+        {
+          "file": "0016-songyuan-ls-rebuild-after-mi.patch",
+          "sha256": "fd3fbbd18500175e9261676f3822bd39be605a9807be883511075f5d05fd0120"
         }
       ]
     },
