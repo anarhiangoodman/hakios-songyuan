@@ -17,6 +17,25 @@ def install_poster_registration(src, aux):
         jobs.write_text(contents.rstrip('\n') + '\n' + command + '\n')
     return hashlib.sha256(binary.read_bytes()).hexdigest()
 
+def include_gradient_poster(osroot, cache_path):
+    bundle = '/Applications/GradientPoster.app/Extensions/GradientPosterExtension.appex'
+    root = osroot / bundle.lstrip('/')
+    info = plistlib.loads((root / 'Info.plist').read_bytes())
+    executable = 'GradientPosterExtension'
+    if (info.get('CFBundleIdentifier') != 'com.apple.GradientPoster.GradientPosterExtension'
+            or info.get('CFBundleExecutable') != executable
+            or info.get('EXAppExtensionAttributes', {}).get('EXExtensionPointIdentifier') != 'com.apple.posterkit.provider'
+            or not (root / executable).is_file()):
+        raise ValueError('unexpected stock GradientPoster bundle')
+    cache = plistlib.loads(cache_path.read_bytes())
+    entry = {'_executablePath': bundle + '/' + executable, '_infoPlist': info}
+    extensions = cache['AppExtensions']
+    if bundle in extensions and extensions[bundle] != entry:
+        raise ValueError('conflicting GradientPoster launch cache entry')
+    if bundle not in extensions:
+        extensions[bundle] = entry
+        cache_path.write_bytes(plistlib.dumps(cache, fmt=plistlib.FMT_BINARY))
+
 def build(src,kernel,osroot,out,poster_registration=False):
     version=plistlib.loads((osroot/'System/Library/CoreServices/SystemVersion.plist').read_bytes())
     if version.get('ProductBuildVersion')!='23G90':raise ValueError('requires stock iOS 26.6.2 / 23G90 resources')
@@ -82,7 +101,10 @@ def build(src,kernel,osroot,out,poster_registration=False):
     text='\n'.join(lines)+'\n'
     if len(text.encode())>=131072:raise ValueError('var.skel exceeds init bounded parser')
     (aux/'etc/var.skel').write_text(text)
-    registration_hash = install_poster_registration(src, aux) if poster_registration else None
+    registration_hash = None
+    if poster_registration:
+        include_gradient_poster(osroot, aux/'xpc/launchd.plist')
+        registration_hash = install_poster_registration(src, aux)
     artifacts={}
     for label,tree in [('boot',boot),('helper',aux)]:
         image=out/(label+'.apfs');run(['python3',src/'tools/apfs/mkapfs.py','-z','-o',image,'Songyuan='+str(tree)])
