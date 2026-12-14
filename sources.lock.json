@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "270f76263682bc07e92f723f7b4740ce4041a5a3",
+      "commit": "b7398cd191220d16dd5a1eeb15c1fbd715a2b634",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -214,6 +214,10 @@
         {
           "file": "0051-songyuan-sync-swapend-dcvs-count.patch",
           "sha256": "bff5b0298854bbef5fc244ec498e820b536763574246d215b6d77c9cecb5f7eb"
+        },
+        {
+          "file": "0052-songyuan-apfs-drop-truncated-unlinked-wmap.patch",
+          "sha256": "df9d951b53605cf0cde9c88735cc4ad1ad8c6b05bbf684e41e45a9be14379dc4"
         }
       ]
     },
