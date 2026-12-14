@@ -37,6 +37,10 @@ def build(src,kernel,osroot,out):
             path=Path(directory)/name;rel=path.relative_to(osroot);st=path.lstat();target='/'+str(rel)
             mobile='/mobile' in target;uid=gid=501 if mobile else 0
             if target=='/private/var/Keychains':uid=64;gid=0
+            elif target.startswith('/private/var/installd'):uid=gid=33
+            elif target.startswith('/private/var/wireless'):uid=gid=25
+            elif target.startswith('/private/var/db/diagnostics') or target.startswith('/private/var/db/uuidtext'):uid=gid=272
+            elif target.startswith('/private/var/db/analyticsd'):uid=gid=263
             if stat.S_ISDIR(st.st_mode):lines.append(f'd\t{stat.S_IMODE(st.st_mode):o}\t{uid}\t{gid}\t{target}')
             elif stat.S_ISLNK(st.st_mode):lines.append(f'l\t{os.readlink(path)}\t{target}')
             elif stat.S_ISREG(st.st_mode) and st.st_size<=1<<20:

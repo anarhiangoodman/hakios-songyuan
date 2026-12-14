@@ -220,7 +220,7 @@
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "d51f944373d2794ad03401ea76942f6507054db9",
+      "commit": "ccfa84ddf9d37d0da48b9cf2c143b3525c382f2a",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,
@@ -288,6 +288,10 @@
         {
           "file": "0016-songyuan-ls-rebuild-after-mi.patch",
           "sha256": "fd3fbbd18500175e9261676f3822bd39be605a9807be883511075f5d05fd0120"
+        },
+        {
+          "file": "0017-songyuan-installd-ownership-repair.patch",
+          "sha256": "8d97f37e4f5ba4486a515d2b78c0dec2b6a72c6e7527b8e67d2ac2cd4381128e"
         }
       ]
     },
