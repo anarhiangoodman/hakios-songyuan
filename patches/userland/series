@@ -23,3 +23,4 @@
 0023-songyuan-poster-required-host-entitlements.patch
 0024-songyuan-runningboardd-and-ls-register.patch
 0025-songyuan-runningboardd-launch-trace.patch
+0026-songyuan-rb-client-entitlement-hook.patch
