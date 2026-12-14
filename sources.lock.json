@@ -220,7 +220,7 @@
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "d114d31bba3943a8265187f16d5c7b0957fb7d29",
+      "commit": "382efd9256204db3b10ffd395a29c48169fd8ec2",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,
@@ -296,6 +296,10 @@
         {
           "file": "0018-songyuan-posterboard-ls-identity-fallback.patch",
           "sha256": "d65ef4119ffe580206a08800bdcce0b3a09324771e557d8e5f67ad64e135b850"
+        },
+        {
+          "file": "0019-songyuan-disable-tap-to-wake.patch",
+          "sha256": "911cdfe6a7faf7c9d67ec7d49c53a2a60aa9b03cb1d9b005d1e09d77ece32b28"
         }
       ]
     },
