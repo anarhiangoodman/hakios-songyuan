@@ -14,7 +14,7 @@ def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_prob
  if cpus not in (1,8):raise ValueError('cpus must be 1 or explicitly requested 8')
  if display_hz not in (60,120):raise ValueError('display Hz must be 60 or 120')
  files={'kernel':kernel}
- cmd=f'bootcpu=7 cpus={cpus} ufs=2 ufs_native=0'
+ cmd=f'bootcpu=7 cpus={cpus} ufs=2 ufs_native=0 autounlock=0'
  cmd+=f' fb_hz={display_hz} fb_ca_hz={display_hz}'
  if frame_pacing_immediate:cmd+=' fb_beat=0'
  if native_scanout_probe:cmd+=' songyuan_dpu_probe=1 songyuan_scanout_fence=1'

@@ -64,6 +64,7 @@ class PayloadOptions(unittest.TestCase):
             self.assertIn('annibale_speaker=1',r['cmdline'])
             self.assertIn('pcie=3',r['cmdline'])
             self.assertIn('metal-flow=4',r['cmdline'])
+            self.assertIn('autounlock=0',r['cmdline'])
             self.assertEqual((r['cpufreq'],r['fb_dcs'],r['battery_enabled'],r['tu_debug'],r['tu_cb_off'],r['adsp_enabled'],r['speaker_enabled'],r['pcie'],r['metal_flow']),(1,4,True,'gmem,nocb',True,True,True,3,4))
             with self.assertRaises(ValueError):bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,cpufreq=9)
             with self.assertRaises(ValueError):bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,fb_dcs=9)
