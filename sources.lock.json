@@ -224,7 +224,7 @@
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "a25a5b67663c567cd171d9157e81b25458edb9c7",
+      "commit": "79f11587e7b0b1ff9a67add8e28b112522b29df4",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,
@@ -348,6 +348,10 @@
         {
           "file": "0030-songyuan-check-poster-identifiers.patch",
           "sha256": "255e44d3e3753786769747e9c9a0f6f8fc146d9cf45e4aa155f964a263658b86"
+        },
+        {
+          "file": "0031-songyuan-native-poster-prewarm.patch",
+          "sha256": "f3298f66a0cec7e32bd7f247aab389397ba909d197e51a54ebfd3823b5052cdc"
         }
       ]
     },

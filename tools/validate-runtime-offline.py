@@ -114,6 +114,9 @@ def validate(userland,stage0,payload=None):
         if not meta['budget_seconds'] and any(t.startswith('loader_return_after=') for t in cmd):raise ValueError('live payload contains return timer')
         probe=meta.get('native_scanout_probe',False)
         if [t for t in cmd if t.startswith(('songyuan_dpu_probe=','songyuan_scanout_fence='))]!=(['songyuan_dpu_probe=1','songyuan_scanout_fence=1'] if probe else []):raise ValueError('native scanout probe differs from manifest')
+        prewarm=meta.get('poster_prewarm',False)
+        if [t for t in cmd if t.startswith('songyuan_poster_prewarm=')]!=(['songyuan_poster_prewarm=1'] if prewarm else []) or (prewarm and (not manifest.get('poster_prewarm_capable') or meta.get('poster_recovery'))):
+            raise ValueError('poster prewarm differs from helper/manifest')
         recovery=meta.get('poster_recovery',False)
         if [t for t in cmd if t.startswith('songyuan_poster_recover=')]!=(['songyuan_poster_recover=1'] if recovery else []) or (recovery and not manifest.get('poster_recovery_capable')):raise ValueError('poster recovery differs from helper/manifest')
         if 'display_hz' in meta:
