@@ -1,0 +1,143 @@
+From 9d2e86205cf2204192fea67bbe77597df262c494 Mon Sep 17 00:00:00 2001
+From: anarhiangoodman <founv@foxmail.com>
+Date: Mon, 14 Dec 2026 10:05:52 +0800
+Subject: [PATCH] songyuan: wire pdp-scmi cpufreq, DSI0 v2.10 DCS backlight,
+ and BQ27Z561 battery
+
+---
+ xnu/files/bsd/dev/annibale/annibale_battery.c  | 10 ++++++++++
+ xnu/files/bsd/dev/annibale/annibale_cpufreq.c  |  7 ++++---
+ xnu/files/bsd/dev/annibale/annibale_input.c    |  4 +++-
+ xnu/files/iokit/Kernel/MiniFramebufferDCS.inc  | 13 +++++++++----
+ xnu/files/iokit/Kernel/MiniFramebufferFlip.inc |  3 ++-
+ 5 files changed, 28 insertions(+), 9 deletions(-)
+
+diff --git a/xnu/files/bsd/dev/annibale/annibale_battery.c b/xnu/files/bsd/dev/annibale/annibale_battery.c
+index 8aa522f..3cc3915 100644
+--- a/xnu/files/bsd/dev/annibale/annibale_battery.c
++++ b/xnu/files/bsd/dev/annibale/annibale_battery.c
+@@ -1175,7 +1175,9 @@ battery_thread(__unused void *parameter, __unused wait_result_t result)
+ 	printf("battery: BQ27Z561 on GPIO52/53, address %#x; reading standard commands\n", GAUGE_ADDRESS);
+ 	pins = ml_io_map(0x0f134000UL, 0x2000);
+ 	dwc3_dev = ml_io_map(0x0a60c000UL, 0x1000);
++#ifndef SONGYUAN_PORT
+ 	spmi_probe();
++#endif
+ 	if (pins) {
+ 		bool woken = false;
+ 
+@@ -1198,6 +1200,14 @@ annibale_battery_init(void)
+ {
+ 	uint32_t enabled = 0;
+ 	thread_t thread;
++#ifdef SONGYUAN_PORT
++	if (!AnnibaleSMCStart()) { printf("battery: the AppleSMC stub failed to register\n"); }
++	if (!AnnibaleBatteryStart()) { printf("battery: the power source service failed to register\n"); }
++	if (!PE_parse_boot_argn("battery", &enabled, sizeof(enabled)) || !enabled) { return; }
++	battery_trace_boot();
++	if (kernel_thread_start(battery_thread, NULL, &thread) == KERN_SUCCESS) { thread_deallocate(thread); }
++	return;
++#endif
+ 	DTEntry entry;
+ 	const void *property;
+ 	unsigned size;
+diff --git a/xnu/files/bsd/dev/annibale/annibale_cpufreq.c b/xnu/files/bsd/dev/annibale/annibale_cpufreq.c
+index 74953e8..f40dad4 100644
+--- a/xnu/files/bsd/dev/annibale/annibale_cpufreq.c
++++ b/xnu/files/bsd/dev/annibale/annibale_cpufreq.c
+@@ -49,9 +49,10 @@ extern bool disable_kprintf_output;
+ extern bool ml_cpu_idle_time(int cpu_id, uint64_t *idle);
+ 
+ #ifdef SONGYUAN_PORT
+-#define SCMI_SHMEM_PHYS         0x1d838000UL
+-#define SCMI_SHMEM_SIZE         0x200U
+-#define SCMI_DOORBELL_PHYS      0x18830000UL
++/* SM8850 stock DTB: /soc/qcom,pdp-scmi (protocol@13), shmem tx=0xa6 (@81f08100, 0x80), mbox pdp0@19980000 ch 0. */
++#define SCMI_SHMEM_PHYS         0x81f08100UL
++#define SCMI_SHMEM_SIZE         0x80U
++#define SCMI_DOORBELL_PHYS      0x19980000UL
+ #define SCMI_DOORBELL_SIZE      0x300UL
+ #else
+ #define SCMI_SHMEM_PHYS         0x17b4e000UL
+diff --git a/xnu/files/bsd/dev/annibale/annibale_input.c b/xnu/files/bsd/dev/annibale/annibale_input.c
+index e69b431..d6ee59b 100644
+--- a/xnu/files/bsd/dev/annibale/annibale_input.c
++++ b/xnu/files/bsd/dev/annibale/annibale_input.c
+@@ -422,10 +422,12 @@ annibale_input_init(void)
+ 		printf("annibale-touch: cannot create the device\n");
+ 	}
+ #ifdef SONGYUAN_PORT
++    annibale_cpufreq_init();
++    extern void annibale_battery_init(void); annibale_battery_init();
+     annibale_ufs_init();
+     extern void songyuan_touch_init(void);songyuan_touch_init();
+     extern void songyuan_buttons_init(void);songyuan_buttons_init();
+-    printf("songyuan: storage mailbox enabled; board input pending FocalTech transport\n");
++    printf("songyuan: cpufreq/battery/storage/input hooks initialized\n");
+     return;
+ #endif
+ 	exit_call = thread_call_allocate(exit_hold_elapsed, NULL);
+diff --git a/xnu/files/iokit/Kernel/MiniFramebufferDCS.inc b/xnu/files/iokit/Kernel/MiniFramebufferDCS.inc
+index 0f15356..15b251c 100644
+--- a/xnu/files/iokit/Kernel/MiniFramebufferDCS.inc
++++ b/xnu/files/iokit/Kernel/MiniFramebufferDCS.inc
+@@ -98,8 +98,13 @@ void annibale_tl(const char * format, ...) __printflike(1, 2);
+ #define DSI_390_FIFO_CLEAR      0x2u
+ #define DSI_INTF_FRAME_COUNT    0xac
+ 
++#ifdef SONGYUAN_PORT
++#define DCS_PANEL_MIN           7u              /* qcom,mdss-dsi-bl-min-level (songyuan) */
++#define DCS_PANEL_MAX           0x1e78u         /* mi,mdss-fac-brightness-max-level (songyuan) */
++#else
+ #define DCS_PANEL_MIN           5u              /* qcom,mdss-dsi-bl-min-level */
+ #define DCS_PANEL_MAX           0x1a5eu         /* mi,mdss-fac-brightness-max-level: above it taken as high brightness */
++#endif
+ #define DCS_TEST_LEVEL          0x35au          /* qcom,mdss-brightness-init-level */
+ #define DCS_TEST_OTHER          0x200u
+ #define DCS_PERIOD_US           8333u           /* one refresh at 120 Hz (qcom,mdss-dsi-panel-framerate) */
+@@ -188,7 +193,7 @@ dcs_frames(void)
+ #ifdef SONGYUAN_PORT
+ 	static vm_offset_t syIntf1;
+ 	if (!syIntf1) {
+-		syIntf1 = ml_io_map(0x09800000ULL + 0x18e000u, 0x1000u);
++		syIntf1 = ml_io_map(0x09800000ULL + 0x18f000u, 0x1000u);
+ 	}
+ 	return syIntf1 ? *(volatile uint32_t *)(syIntf1 + DSI_INTF_FRAME_COUNT) : 0;
+ #else
+@@ -403,8 +408,8 @@ dcs_look(void)
+ 	IOLog("MiniIOMobileFramebuffer: dcs: int %08x timeout %08x ack %08x rdbk ctrl %08x data0 %08x datatype0 %08x; intf1 "
+ 	    "frames +%u in 100 ms\n", dcs_rd(DSI_INT_CTRL), dcs_rd(DSI_TIMEOUT_STATUS), dcs_rd(DSI_ACK_ERR_STATUS),
+ 	    dcs_rd(DSI_RDBK_DATA_CTRL), dcs_rd(DSI_RDBK_DATA0), dcs_rd(DSI_RDBK_DATATYPE0), frames);
+-	if (version >> 16 != 0x2009) {
+-		return "DSI0 is not version 2.9";
++	if (version >> 16 != 0x2009 && version >> 16 != 0x200a) {
++		return "DSI0 is not version 2.9 or 2.10";
+ 	}
+ 	if ((ctrl & DSI_CTRL_ON) != DSI_CTRL_ON) {
+ 		return "DSI0 is not on in command mode";
+@@ -459,7 +464,7 @@ dcs_test(void)
+ 	dcs.state = gDcs >= 4 ? DCS_READY : DCS_OFF;
+ 	if (gDcs >= 4) {
+ 		uint32_t saved_v = DCS_PANEL_MAX;
+-		if (!annibale_backlight_load(&saved_v, NULL) || saved_v < 5 || saved_v > DCS_PANEL_MAX) {
++		if (!annibale_backlight_load(&saved_v, NULL) || saved_v < DCS_PANEL_MIN || saved_v > DCS_PANEL_MAX) {
+ 			saved_v = DCS_PANEL_MAX;
+ 		}
+ 		dcs_write(saved_v, true);
+diff --git a/xnu/files/iokit/Kernel/MiniFramebufferFlip.inc b/xnu/files/iokit/Kernel/MiniFramebufferFlip.inc
+index f956f0e..0c62e41 100644
+--- a/xnu/files/iokit/Kernel/MiniFramebufferFlip.inc
++++ b/xnu/files/iokit/Kernel/MiniFramebufferFlip.inc
+@@ -359,7 +359,8 @@ static void
+ flip_start(uint64_t fb, uint8_t * fbBase, uint32_t bytes, uint32_t rows)
+ {
+ #ifdef SONGYUAN_PORT
+-    return; /* inherited GOP only until SM8850 DPU/DSI is mapped */
++    dcs_start();
++    return; /* songyuan scanout handles SM8850 DPU; DCS drives DSI0 panel brightness */
+ #endif
+ 	uint64_t b;
+ 
+-- 
+2.50.1 (Apple Git-155)
+

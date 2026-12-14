@@ -8,7 +8,7 @@ def sha(p):
  with p.open('rb') as f:
   for chunk in iter(lambda:f.read(1<<20),b''):h.update(chunk)
  return h.hexdigest()
-def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_probe=False,gpu_register_probe=False,gpu_smmu_probe=False,gmu_stage=0,ramdata_mb=0,persistent_data=False,setup_diagnostics=False,touch=False,touch_phase=0,touch_trace=False,touch_gpio=False,touch_dma_probe=False,separate_disks=False,cpus=1,buttons=False,verbose_boot=False,touch_idle=False,display_hz=60,poster_recovery=False,native_scanout_probe=False,frame_pacing_immediate=False,gpu_perf=None,native_scanout=False):
+def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_probe=False,gpu_register_probe=False,gpu_smmu_probe=False,gmu_stage=0,ramdata_mb=0,persistent_data=False,setup_diagnostics=False,touch=False,touch_phase=0,touch_trace=False,touch_gpio=False,touch_dma_probe=False,separate_disks=False,cpus=1,buttons=False,verbose_boot=False,touch_idle=False,display_hz=60,poster_recovery=False,native_scanout_probe=False,frame_pacing_immediate=False,gpu_perf=None,native_scanout=False,cpufreq=None,fb_dcs=None,battery=False):
  if budget!=0 and not 10<=budget<=(900 if persistent_data else 240):raise ValueError('budget must be 10..240 seconds, or at most 900 for persistent Data')
  if separate_disks and not persistent_data:raise ValueError('separate disks require persistent Data')
  if cpus not in (1,8):raise ValueError('cpus must be 1 or explicitly requested 8')
@@ -19,6 +19,13 @@ def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_prob
  if frame_pacing_immediate:cmd+=' fb_beat=0'
  if native_scanout_probe:cmd+=' songyuan_dpu_probe=1 songyuan_scanout_fence=1'
  if native_scanout:cmd+=' songyuan_scanout=1'
+ if cpufreq is not None:
+  if cpufreq not in (0,1,2,3):raise ValueError('cpufreq must be 0, 1, 2 or 3')
+  cmd+=f' cpufreq={cpufreq}'
+ if fb_dcs is not None:
+  if fb_dcs not in (0,1,2,3,4):raise ValueError('fb_dcs must be 0..4')
+  cmd+=f' fb_dcs={fb_dcs}'
+ if battery:cmd+=' battery=1'
  if verbose_boot:cmd+=' -enable_kprintf_spam'
  if buttons:cmd+=' songyuan_buttons=1'
  if touch_idle and not touch:raise ValueError('touch idle requires touch enabled')
@@ -73,7 +80,7 @@ def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_prob
  out.parent.mkdir(parents=True,exist_ok=True)
  subprocess.run(['python3',source/'xnuloader/mkpayload.py','-o',out,*[k+'='+str(v.resolve()) for k,v in files.items()],'--identity','v54','--exact-cmd',cmd,'--cmdline',cmd],check=True)
  if out.stat().st_size>50<<20:raise ValueError('payload exceeds 50 MiB host budget')
- report={'touch_irq_idle':touch_idle,'buttons_enabled':buttons,'verbose_boot':verbose_boot,'cpus':cpus,'stage':'runtime-candidate','identity':'v54','sha256':sha(out),'bytes':out.stat().st_size,'budget_seconds':budget,'cmdline':cmd,'display_hz':display_hz,'frame_pacing_immediate':frame_pacing_immediate,'gpu_perf':gpu_perf,'poster_recovery':poster_recovery,'native_scanout_probe':native_scanout_probe,'native_scanout':native_scanout,'components':{k:{'bytes':v.stat().st_size,'sha256':sha(v)} for k,v in files.items()},'storage_writes_enabled':persistent_data,'data_window':{'offset':0 if separate_disks else 16<<30,'bytes':32<<30 if separate_disks else 16<<30} if persistent_data else None,'separate_disks':separate_disks,'hardware_tested':False,'touch_enabled':touch,'gpu_probe':f'gmu-l{gmu_stage}' if gmu_stage else 'smmu-l4' if gpu_smmu_probe else 'registers-l3' if gpu_register_probe else 'cx-power-l2' if gpu_power_probe else 'read-only-l1' if gpu_probe else None}
+ report={'touch_irq_idle':touch_idle,'buttons_enabled':buttons,'verbose_boot':verbose_boot,'cpus':cpus,'stage':'runtime-candidate','identity':'v54','sha256':sha(out),'bytes':out.stat().st_size,'budget_seconds':budget,'cmdline':cmd,'display_hz':display_hz,'frame_pacing_immediate':frame_pacing_immediate,'gpu_perf':gpu_perf,'poster_recovery':poster_recovery,'native_scanout_probe':native_scanout_probe,'native_scanout':native_scanout,'cpufreq':cpufreq,'fb_dcs':fb_dcs,'battery_enabled':battery,'components':{k:{'bytes':v.stat().st_size,'sha256':sha(v)} for k,v in files.items()},'storage_writes_enabled':persistent_data,'data_window':{'offset':0 if separate_disks else 16<<30,'bytes':32<<30 if separate_disks else 16<<30} if persistent_data else None,'separate_disks':separate_disks,'hardware_tested':False,'touch_enabled':touch,'gpu_probe':f'gmu-l{gmu_stage}' if gmu_stage else 'smmu-l4' if gpu_smmu_probe else 'registers-l3' if gpu_register_probe else 'cx-power-l2' if gpu_power_probe else 'read-only-l1' if gpu_probe else None}
  out.with_suffix('.json').write_text(json.dumps(report,indent=2)+'\n');return report
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__)
@@ -101,6 +108,9 @@ if __name__=='__main__':
  p.add_argument('--display-hz',type=int,choices=[60,120],default=60,help='frame pacing and CoreAnimation interval; does not reprogram panel hardware')
  p.add_argument('--frame-pacing-immediate',action='store_true',help='present after GPU completion without waiting for a second software beat')
  p.add_argument('--gpu-perf',type=int,choices=[3,5,10],help='optional fixed GPU OPP for comparison (222, 342 or 578 MHz)')
+ p.add_argument('--cpufreq',type=int,choices=[0,1,2,3],help='SM8850 pdp-scmi cpufreq mode (0 off, 1 governor, 2 read-only probe, 3 ceiling)')
+ p.add_argument('--fb-dcs',type=int,choices=[0,1,2,3,4],help='DSI0 panel brightness DCS mode (0 off, 1-3 probe, 4 active)')
+ p.add_argument('--battery',action='store_true',help='enable BQ27Z561 battery gauge polling on GPIO52/53')
  p.add_argument('--cpus',type=int,choices=[1,8],default=1,help='CPU count; 8 is explicit SMP test')
  p.add_argument('--touch',action='store_true',help='opt in to songyuan FocalTech candidate with verified PRAM helper')
- a=p.parse_args();print(json.dumps(package(a.source.resolve(),a.kernel.resolve(),a.out.resolve(),a.stage0.resolve() if a.stage0 else None,a.budget,a.epoch,a.gpu_probe,a.gpu_power_probe,a.gpu_register_probe,a.gpu_smmu_probe,a.gmu_stage,a.ramdata_mb,a.persistent_data,a.setup_diagnostics,a.touch,a.touch_phase,a.touch_trace,a.touch_gpio,a.touch_dma_probe,a.separate_disks,a.cpus,a.buttons,a.verbose_boot,a.touch_idle,a.display_hz,a.poster_recovery,a.native_scanout_probe,a.frame_pacing_immediate,a.gpu_perf,a.native_scanout),indent=2))
+ a=p.parse_args();print(json.dumps(package(a.source.resolve(),a.kernel.resolve(),a.out.resolve(),a.stage0.resolve() if a.stage0 else None,a.budget,a.epoch,a.gpu_probe,a.gpu_power_probe,a.gpu_register_probe,a.gpu_smmu_probe,a.gmu_stage,a.ramdata_mb,a.persistent_data,a.setup_diagnostics,a.touch,a.touch_phase,a.touch_trace,a.touch_gpio,a.touch_dma_probe,a.separate_disks,a.cpus,a.buttons,a.verbose_boot,a.touch_idle,a.display_hz,a.poster_recovery,a.native_scanout_probe,a.frame_pacing_immediate,a.gpu_perf,a.native_scanout,a.cpufreq,a.fb_dcs,a.battery),indent=2))

@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "b6794f5aed9d8c2192e079df0d626505c72e149c",
+      "commit": "9d2e86205cf2204192fea67bbe77597df262c494",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -194,6 +194,10 @@
         {
           "file": "0046-songyuan-inuse-backlight-cpufreq.patch",
           "sha256": "ee07458af25d9c7e5a024daf215087970e5a25f3528d3b68980c3cb095919762"
+        },
+        {
+          "file": "0047-songyuan-pdp-scmi-dcs-battery.patch",
+          "sha256": "301544c75d39c63bb6884b6be08e5a49bc7f92de9d2aaa1c6a7a66a31be7d5c5"
         }
       ]
     },

@@ -46,4 +46,19 @@ class Waiting(unittest.TestCase):
         self.assertEqual(calls,[])
     def test_deadline(self):
         with self.assertRaises(TimeoutError):CYCLE.wait_for(lambda:False,0,'offline')
+class PayloadOptions(unittest.TestCase):
+    def test_cpufreq_dcs_battery_cmdline(self):
+        from unittest.mock import patch
+        bp=module('build-runtime-payload')
+        with tempfile.TemporaryDirectory() as d:
+            d=pathlib.Path(d);k=d/'mach';k.write_bytes(b'k');out=d/'p.bin'
+            def fake_run(argv,check=True):out.write_bytes(b'XNUP')
+            with patch.object(bp.subprocess,'run',side_effect=fake_run):
+                r=bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,cpufreq=1,fb_dcs=4,battery=True)
+            self.assertIn('cpufreq=1',r['cmdline'])
+            self.assertIn('fb_dcs=4',r['cmdline'])
+            self.assertIn('battery=1',r['cmdline'])
+            self.assertEqual((r['cpufreq'],r['fb_dcs'],r['battery_enabled']),(1,4,True))
+            with self.assertRaises(ValueError):bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,cpufreq=9)
+            with self.assertRaises(ValueError):bp.package(ROOT/'hackios-xnu-kernel',k,out,None,60,1,fb_dcs=9)
 if __name__=='__main__':unittest.main()

@@ -43,3 +43,4 @@
 0044-songyuan-scanout-stride-oas36.patch
 0045-songyuan-scanout-tearfree-fallback.patch
 0046-songyuan-inuse-backlight-cpufreq.patch
+0047-songyuan-pdp-scmi-dcs-battery.patch
