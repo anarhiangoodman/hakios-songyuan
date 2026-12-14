@@ -82,7 +82,7 @@ def package(source,kernel,out,stage0,budget,epoch,gpu_probe=False,gpu_power_prob
     if ramdata_mb not in (2048,2560,3072):raise ValueError('unsupported RAM Data budget')
     cmd+=f' songyuan_ramdata_mb={ramdata_mb}'
  if gpu_perf is not None:
-  if gmu_stage!=14 or gpu_perf not in (3,5,10):raise ValueError('choose a verified songyuan OPP with GPU service stage 14')
+  if gmu_stage!=14 or not 1<=gpu_perf<=18:raise ValueError('choose a verified songyuan OPP 1..18 with GPU service stage 14')
   cmd+=f' gpu_perf={gpu_perf}'
  if gpu_smmu_probe:cmd+=' adreno=4 adreno_return=1'
  if gpu_register_probe:cmd+=' adreno=3 adreno_return=1'
@@ -119,7 +119,7 @@ if __name__=='__main__':
  p.add_argument('--poster-recovery',action='store_true',help='bounded native PosterBoard extension initialization retry for 23G90')
  p.add_argument('--display-hz',type=int,choices=[60,120],default=60,help='frame pacing and CoreAnimation interval; does not reprogram panel hardware')
  p.add_argument('--frame-pacing-immediate',action='store_true',help='present after GPU completion without waiting for a second software beat')
- p.add_argument('--gpu-perf',type=int,choices=[3,5,10],help='optional fixed GPU OPP for comparison (222, 342 or 578 MHz)')
+ p.add_argument('--gpu-perf',type=int,choices=range(1,19),help='optional fixed GPU OPP 1..18 (160..1200 MHz); omit for 160-1200 MHz DCVS')
  p.add_argument('--cpufreq',type=int,choices=[0,1,2,3],help='SM8850 pdp-scmi cpufreq mode (0 off, 1 governor, 2 read-only probe, 3 ceiling)')
  p.add_argument('--fb-dcs',type=int,choices=[0,1,2,3,4],help='DSI0 panel brightness DCS mode (0 off, 1-3 probe, 4 active)')
  p.add_argument('--battery',action='store_true',help='enable BQ27Z561 battery gauge polling on GPIO52/53')

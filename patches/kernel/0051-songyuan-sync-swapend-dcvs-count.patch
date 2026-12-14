@@ -1,0 +1,77 @@
+From 270f76263682bc07e92f723f7b4740ce4041a5a3 Mon Sep 17 00:00:00 2001
+From: anarhiangoodman <founv@foxmail.com>
+Date: Mon, 14 Dec 2026 11:29:26 +0800
+Subject: [PATCH] songyuan: serialize swapEnd until DPU latch to prevent
+ 2-buffer scanout tearing; report GPU DCVS count
+
+---
+ xnu/files/bsd/dev/songyuan/songyuan_gpu_01.inc     |  1 +
+ xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc     |  1 +
+ xnu/files/bsd/dev/songyuan/songyuan_gpu_abi.inc    |  2 +-
+ xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp | 13 +++++++++++++
+ 4 files changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_01.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_01.inc
+index 2730522..e6c49e6 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_01.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_01.inc
+@@ -412,6 +412,7 @@ static LCK_GRP_DECLARE(gen8_hfi_grp, "gen8_hfi");
+ static LCK_MTX_DECLARE(gen8_hfi_lock, &gen8_hfi_grp);
+ static int gen8_dcvs_chan;
+ static uint32_t gen8_dcvs_kick;
++static uint32_t gen8_dcvs_changes;
+ static volatile uint32_t gen8_dcvs_stop;
+ static volatile uint32_t gen8_dcvs_running;
+ static uint64_t gen8_last_submit_abs;
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc
+index 504c99a..5d66866 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_02.inc
+@@ -1124,6 +1124,7 @@ gen8_dcvs_thread(void *arg, wait_result_t result)
+ 				hold = want > cur ? 1u : 0u;
+ 				cur = want;
+ 				gen8_cur_perf = cur;
++				gen8_dcvs_changes++;
+ 			}
+ 			down = 0;
+ 		}
+diff --git a/xnu/files/bsd/dev/songyuan/songyuan_gpu_abi.inc b/xnu/files/bsd/dev/songyuan/songyuan_gpu_abi.inc
+index c41cede..7d27682 100644
+--- a/xnu/files/bsd/dev/songyuan/songyuan_gpu_abi.inc
++++ b/xnu/files/bsd/dev/songyuan/songyuan_gpu_abi.inc
+@@ -59,7 +59,7 @@ uint32_t annibale_gpu_last_for(int32_t slot) { return slot<=0?hakios_gen8_last()
+ uint32_t annibale_gpu_depth_target(int32_t slot,uint32_t depth) {
+  uint32_t last=annibale_gpu_last_for(slot); return depth && last>=depth?last-depth+1:0;
+ }
+-void annibale_gpu_speed(uint32_t *mhz,uint32_t *changes) { *mhz=hakios_gen8_core_mhz(); *changes=0; }
++void annibale_gpu_speed(uint32_t *mhz,uint32_t *changes) { *mhz=hakios_gen8_core_mhz(); *changes=gen8_dcvs_changes; }
+ void annibale_gpu_speed_idle(void) { }
+ void annibale_gpu_worked(uint64_t *us,uint32_t *submissions,uint32_t by[7]) {
+  if (annibale_gpu_ready()) hakios_gen8_worked(us,submissions,by);
+diff --git a/xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp b/xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp
+index f9e9bc4..930a81e 100644
+--- a/xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp
++++ b/xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp
+@@ -692,6 +692,19 @@ IOMobileFramebuffer::present(const uint8_t * swap)
+ 	}
+ 	fSwapsWaiting++;
+ 	IOLockWakeup(fSwapLock, fSwap, true);
++	if (gSongyuanScanout) {
++		/*
++		 * CoreAnimation double-buffers (2 surfaces). Wait until presenter() has
++		 * latched this swap onto the DPU and retired the previous on-screen surface
++		 * so backboardd never overwrites the surface currently being scanned out.
++		 */
++		while (fSwapsWaiting > 0) {
++			if (IOLockSleepDeadline(fSwapLock, &fSwapsWaiting, deadline, THREAD_UNINT) == THREAD_TIMED_OUT &&
++			    fSwapsWaiting > 0) {
++				break;
++			}
++		}
++	}
+ 	IOLockUnlock(fSwapLock);
+ }
+ 
+-- 
+2.50.1 (Apple Git-155)
+

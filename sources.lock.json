@@ -10,7 +10,7 @@
     "kernel": {
       "path": "hackios-xnu-kernel",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-kernel.git",
-      "commit": "6fcd89c257e0d0999505b9792f8d0173df86c382",
+      "commit": "270f76263682bc07e92f723f7b4740ce4041a5a3",
       "branch": "songyuan",
       "upstream_commit": "f29b768341a4a2c121ba28f07b81d075ef720b8f",
       "runtime_integrated": true,
@@ -210,6 +210,10 @@
         {
           "file": "0050-songyuan-scanout-sync-fence.patch",
           "sha256": "14c80bf082799d298963448fcf657d0b994993758d803ad4a92a245bced1d6ce"
+        },
+        {
+          "file": "0051-songyuan-sync-swapend-dcvs-count.patch",
+          "sha256": "bff5b0298854bbef5fc244ec498e820b536763574246d215b6d77c9cecb5f7eb"
         }
       ]
     },

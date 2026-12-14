@@ -47,3 +47,4 @@
 0048-songyuan-rpmh-adsp-addresses.patch
 0049-songyuan-adsp-tfa98xx-pcie-peach.patch
 0050-songyuan-scanout-sync-fence.patch
+0051-songyuan-sync-swapend-dcvs-count.patch
