@@ -220,7 +220,7 @@
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "8307ca2b48da602702cc4fc0ca2074927a16f081",
+      "commit": "f7d95f3a8f7cc6aecda632d035d03df26dd079dd",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,
@@ -320,6 +320,10 @@
         {
           "file": "0024-songyuan-runningboardd-and-ls-register.patch",
           "sha256": "dd6ba9379acbb97c70ec97f313b5ec16bbe55feca66e76339b9d96fb9c45afb2"
+        },
+        {
+          "file": "0025-songyuan-runningboardd-launch-trace.patch",
+          "sha256": "46cd9eaf1a1cfbc63c1a6ebb34d42727a3dfd2516cf4853bf9208c06be42153d"
         }
       ]
     },
