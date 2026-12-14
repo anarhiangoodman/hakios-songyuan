@@ -1,0 +1,27 @@
+From c5b29361acd8f09bb6497db6c5572e1c76ff617d Mon Sep 17 00:00:00 2001
+From: anarhiangoodman <founv@foxmail.com>
+Date: Mon, 14 Dec 2026 13:35:19 +0800
+Subject: [PATCH] songyuan: allow com.apple.runningboard.launch_extensions for
+ posterkit hosts in runningboardd
+
+---
+ userland/src/inject/inject_posterboard.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/userland/src/inject/inject_posterboard.c b/userland/src/inject/inject_posterboard.c
+index b1a51c8..695a276 100644
+--- a/userland/src/inject/inject_posterboard.c
++++ b/userland/src/inject/inject_posterboard.c
+@@ -710,7 +710,8 @@ pb26_trace_rb_ent_has(id self, SEL selector, id ent)
+                     fprintf(stderr, "pb26 RBEntitlements denied: ent=%.100s posterHost=1\n", name);
+                 }
+                 if (!strcmp(name, "com.apple.extensionkit.host.extension-point-identifiers") ||
+-                    !strcmp(name, "com.apple.private.extensionkit.extension-management")) {
++                    !strcmp(name, "com.apple.private.extensionkit.extension-management") ||
++                    !strcmp(name, "com.apple.runningboard.launch_extensions")) {
+                     return YES;
+                 }
+             }
+-- 
+2.50.1 (Apple Git-155)
+

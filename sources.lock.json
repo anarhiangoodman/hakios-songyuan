@@ -224,7 +224,7 @@
     "userland": {
       "path": "hackios-xnu-userland",
       "url": "https://github.com/anarhiangoodman/hackios-xnu-userland.git",
-      "commit": "93571e037cb732063c7db88e801c4d3dfc908b2e",
+      "commit": "c5b29361acd8f09bb6497db6c5572e1c76ff617d",
       "branch": "songyuan",
       "upstream_commit": "ff4360323d22b10f922b494c8bfcff4fed2320bc",
       "runtime_integrated": true,
@@ -336,6 +336,10 @@
         {
           "file": "0027-songyuan-rb-entitlements-hook.patch",
           "sha256": "672749eb6e97b7d7f3d9b90035a427a5030938219ef55a2bcb87755f27aee880"
+        },
+        {
+          "file": "0028-songyuan-rb-allow-launch-extensions.patch",
+          "sha256": "20c66808c5073f2db6abc1555722b35d5c4da35e14c25808f0fe85eed2f68a0a"
         }
       ]
     },
